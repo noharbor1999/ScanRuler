@@ -269,6 +269,13 @@ export class MeshWorkerClient {
     }
   }
 
+  async cloudEdit(edit: Omit<Extract<import('./workerProtocol').WorkerRequest, { type: 'cloud-edit' }>, 'type' | 'requestId'>): Promise<Omit<Extract<import('./workerProtocol').WorkerResponse, { type: 'cloud-edit-ok' }>, 'type' | 'requestId'>> {
+    const requestId = this.nextId++
+    const transfer: Transferable[] = []
+    if (edit.vertices) transfer.push(edit.vertices.buffer)
+    return this.request({ type: 'cloud-edit', requestId, ...edit }, transfer)
+  }
+
   async discardImport(ids: number[]): Promise<void> {
     if (ids.length && !this.rpc.dead) await this.request({ type: 'discard-import', requestId: this.nextId++, ids })
   }

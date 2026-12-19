@@ -4,8 +4,8 @@
 // millimetres as it is read, in the worker, before the mesh is welded, so
 // that every fit, reading and export downstream is in millimetres like every
 // other. An STL carries no units at all — a 1 in the file is whatever the
-// program that wrote it meant — which is why the STL import asks; a PLY or
-// OBJ is taken in millimetres, as before, and a STEP says its own.
+// program that wrote it meant — which is why the STL import asks; a PLY,
+// OBJ or XYZ cloud is taken in millimetres, as before, and a STEP says its own.
 
 import { isStepFile } from './formats'
 

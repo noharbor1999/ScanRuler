@@ -30,6 +30,7 @@ export function ThicknessPanel({
 }) {
   const scanName = useStore((s) => s.fileName)
   const scanTriangles = useStore((s) => s.triangleCount)
+  const scanVertices = useStore((s) => s.vertexCount)
   const scanBusy = useStore((s) => s.busy)
   // Only what the panel shows and sets: the store is also written when a map
   // lands (stats, histogram, mapVersion), none of which this panel reads, and
@@ -84,7 +85,7 @@ export function ThicknessPanel({
         <ModelSlot
           role="Scan"
           name={scanName}
-          detail={t('count.triangles', { n: scanTriangles })}
+          detail={scanTriangles === 0 ? t('count.points', { n: scanVertices }) : t('count.triangles', { n: scanTriangles })}
           dotColor="#8b9099"
           busy={busy}
           onOpen={onOpenScan}

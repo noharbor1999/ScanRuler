@@ -22,7 +22,7 @@ export default {
   'deviation.models.info.title': 'Scan und Referenz',
   'deviation.model.info': 'Das Bauteil, wie es gemessen wurde — ein <b>STL</b>, <b>PLY</b> oder <b>OBJ</b> in Millimetern. Zieh es irgendwo ins Fenster. Zum Messen gegen ein Element braucht es sonst nichts: Das Element wird auf demselben Scan gemessen.',
   'deviation.models.info.both': 'Das Bauteil, wie es gescannt wurde, und das Soll-Bauteil aus dem CAD, dem es entsprechen soll. Zieh eines von beiden irgendwo ins Fenster. Nichts wird hochgeladen.',
-  'deviation.models.info.formats': 'Der Scan ist ein <b>STL</b>, <b>PLY</b> oder <b>OBJ</b> in Millimetern. Die Referenz nimmt diese ebenfalls, dazu eine <b>STEP</b>-Datei direkt aus dem CAD — ihre exakten Flächen werden hier vernetzt, so fein, dass die Umwandlung weit unter allem liegt, was der Scan auflösen kann.',
+  'deviation.models.info.formats': 'Der Scan ist ein <b>STL</b>, <b>PLY</b>, <b>OBJ</b> oder eine Punktwolke (<b>XYZ</b>, oder ein <b>PLY</b> ohne Flächen) in Millimetern. Die Referenz nimmt die Netzformate, dazu eine <b>STEP</b>-Datei direkt aus dem CAD — ihre exakten Flächen werden hier vernetzt, so fein, dass die Umwandlung weit unter allem liegt, was der Scan auflösen kann.',
   'deviation.reference.detail.step': { one: '{n} Dreieck · STEP mit {tolerance}', other: '{n} Dreiecke · STEP mit {tolerance}' },
   'deviation.reference.formats': 'STL, PLY, OBJ, 3MF, GLB oder STEP',
 

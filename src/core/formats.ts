@@ -14,9 +14,15 @@
 /** Mesh formats: what a scanner or a mesh tool writes. */
 const MESH_EXTENSIONS = ['stl', 'ply', 'obj', '3mf', 'glb'] as const
 
-/** Model formats: the mesh ones plus CAD — what the scan and the reference
- *  open. */
+/** Point-cloud formats: vertices with no faces. A PLY of this kind is
+ *  still a `.ply`; these are the text clouds. */
+const CLOUD_EXTENSIONS = ['xyz', 'pts'] as const
+
+/** Model formats: the mesh ones plus CAD — what the reference opens. */
 const MODEL_EXTENSIONS = [...MESH_EXTENSIONS, 'step', 'stp'] as const
+
+/** What the scan opens: a model, or a raw point cloud. */
+const SCAN_EXTENSIONS = [...MODEL_EXTENSIONS, ...CLOUD_EXTENSIONS] as const
 
 /** Picture formats a browser decodes. */
 const PICTURE_EXTENSIONS = ['png', 'jpg', 'jpeg'] as const
@@ -31,8 +37,9 @@ const TEXTURE_EXTENSIONS = ['mtl', ...PICTURE_EXTENSIONS, 'bmp', 'webp'] as cons
 
 const accept = (exts: readonly string[]) => exts.map((e) => `.${e}`).join(',')
 
-/** What the scan's picker offers: a model, and a texture's files with it. */
-export const SCAN_ACCEPT = accept([...MODEL_EXTENSIONS, ...TEXTURE_EXTENSIONS])
+/** What the scan's picker offers: a model, a point cloud, and a texture's
+ *  files with it. */
+export const SCAN_ACCEPT = accept([...SCAN_EXTENSIONS, ...TEXTURE_EXTENSIONS])
 export const REFERENCE_ACCEPT = accept(MODEL_EXTENSIONS)
 export const IMAGE_ACCEPT = accept(IMAGE_EXTENSIONS)
 
@@ -40,9 +47,14 @@ export function extensionOf(fileName: string): string {
   return fileName.split('.').pop()?.toLowerCase() ?? ''
 }
 
-/** A file the scan or the reference opens: a mesh, or CAD. */
+/** A file the scan opens: a mesh, CAD, or a raw point cloud. */
 export function isModelFile(fileName: string): boolean {
-  return (MODEL_EXTENSIONS as readonly string[]).includes(extensionOf(fileName))
+  return (SCAN_EXTENSIONS as readonly string[]).includes(extensionOf(fileName))
+}
+
+/** A text point cloud: XYZ, or PTS under the same layout. */
+export function isCloudFile(fileName: string): boolean {
+  return (CLOUD_EXTENSIONS as readonly string[]).includes(extensionOf(fileName))
 }
 
 /** A file that comes with a textured OBJ: its material library or an image. */
@@ -71,7 +83,7 @@ export function isStepFile(fileName: string): boolean {
 }
 
 export function isReferenceFile(fileName: string): boolean {
-  return isModelFile(fileName)
+  return (MODEL_EXTENSIONS as readonly string[]).includes(extensionOf(fileName))
 }
 
 export function isImageFile(fileName: string): boolean {

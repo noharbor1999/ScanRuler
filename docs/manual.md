@@ -80,13 +80,16 @@ current session, but history itself is not stored in project or recovery files.
 
 ### How to use it
 
-1. **Open** your scan (STL, PLY, OBJ, 3MF, GLB or STEP), or drag & drop it anywhere
+1. **Open** your scan (STL, PLY, OBJ, XYZ, 3MF, GLB or STEP), or drag & drop it anywhere
    in the window. An STL carries no units, so opening one asks what it is
    in — millimetres, centimetres, metres or inches — and reads it in
    millimetres; **Don't ask again** makes the answer stand for every STL,
-   and **Settings → Files** brings the question back. A PLY or OBJ is taken
-   in millimetres; a 3MF and a STEP file say their own units, and a GLB is
-   in metres by definition. A textured
+   and **Settings → Files** brings the question back. A PLY, OBJ or XYZ
+   cloud is taken in millimetres; a 3MF and a STEP file say their own units,
+   and a GLB is in metres by definition. A PLY with no faces, and an XYZ
+   or PTS file, open as a point cloud: the points are drawn, picked and
+   fitted the way a mesh is. Mesh Tools, wall thickness and a shadow
+   section still need a triangle mesh. A textured
    scan — an OBJ with its `.mtl` and image — opens in colour when the three
    are picked or dropped together, or their folder is dropped; a 3MF packs
    its images and colours and opens in colour by itself, and so does a GLB,

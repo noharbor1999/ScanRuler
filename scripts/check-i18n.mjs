@@ -39,6 +39,7 @@ const root = fileURLToPath(new URL('../', import.meta.url))
 const TRANSLATED = [
   // The Measure panel and its rows
   'src/ui/Panel.tsx',
+  'src/ui/CloudTools.tsx',
   'src/ui/ElementRow.tsx',
   'src/ui/RowTools.tsx',
   'src/ui/ShowAllButton.tsx',

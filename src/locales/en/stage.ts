@@ -72,7 +72,7 @@ export default {
   // 3D Measure says on it.
   'start.measure.title': 'Fitting elements',
   /** The scan's file is read as millimetres whatever units are on screen. */
-  'start.measure.blurb': 'Load a scan, then pick features on it to fit spheres, cylinders and planes and measure between them. STL, PLY, OBJ, 3MF, GLB or STEP, in millimetres — everything stays in this browser.',
+  'start.measure.blurb': 'Load a scan, then pick features on it to fit spheres, cylinders and planes and measure between them. STL, PLY, OBJ, XYZ, 3MF, GLB or STEP, in millimetres — everything stays in this browser.',
   /** The tile the scan's file goes on, and what a scan is. */
   'start.scan': 'Scan',
   'start.scan.what': 'The part as measured',
@@ -96,7 +96,7 @@ export default {
   // The status strip: what was just done, and what to do next.
   'status.reading': 'Reading file…',
   'status.reading.step': 'Reading STEP file — tessellating the CAD surfaces…',
-  'status.import.unsupported': 'Unsupported file type — use STL, PLY, OBJ, 3MF, GLB or STEP.',
+  'status.import.unsupported': 'Unsupported file type — use STL, PLY, OBJ, XYZ, 3MF, GLB or STEP.',
   'status.import.textureAlone': '{file} is part of a textured scan — open it together with its OBJ (pick or drop the OBJ, the .mtl and the image at once, or drop their folder).',
   'status.anElement': 'Element',
   'status.selectSources': 'Select the source elements in the panel.',

@@ -41,6 +41,13 @@ export function vertexAreas(g: MeshGraph): Float32Array {
   if (kept) return kept
   const { positions: p, indices } = g
   const out = new Float32Array(g.vertexCount)
+  // A point cloud has no triangles to share: each point stands for the
+  // same share of the surface, so a grown region is judged by its count.
+  if (indices.length === 0) {
+    out.fill(1)
+    areaCache.set(g, out)
+    return out
+  }
   for (let t = 0; t + 2 < indices.length; t += 3) {
     const a = indices[t] * 3, b = indices[t + 1] * 3, c = indices[t + 2] * 3
     const ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2]

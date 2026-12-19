@@ -1,6 +1,6 @@
 {
   "app": "0.15.9",
-  "saved": "2026-12-18T19:57:27.242Z",
+  "saved": "2026-12-19T01:06:21.974Z",
   "commands": [
     {
       "name": "align.auto",
@@ -311,6 +311,277 @@
             "description": "brief (the default): the transform and how many elements moved. full: every element where it now is."
           }
         },
+        "additionalProperties": false
+      },
+      "readOnly": false,
+      "returnsFile": false,
+      "returnsImage": false
+    },
+    {
+      "name": "cloud.delete_selection",
+      "title": "Delete selected points",
+      "description": "Delete the marked points. With keep, delete everything that is not marked — keep the selection only. vertices, when given, is the selection instead of the marking. Undo restores the cloud.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "keep": {
+            "type": "boolean",
+            "description": "Keep the selection and delete the rest."
+          },
+          "vertices": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "Point indices. The current marking, when omitted."
+          }
+        },
+        "additionalProperties": false
+      },
+      "readOnly": false,
+      "returnsFile": false,
+      "returnsImage": false
+    },
+    {
+      "name": "cloud.invert_selection",
+      "title": "Invert the point selection",
+      "description": "Mark every point that was not marked, and clear the ones that were — so a selected object becomes the surrounding points, ready to delete. Needs the viewport.",
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "readOnly": false,
+      "returnsFile": false,
+      "returnsImage": false
+    },
+    {
+      "name": "cloud.merge",
+      "title": "Merge another point cloud",
+      "description": "Align the active extra cloud to the scan and append it. mode \"auto\" matches their principal frames and refines with ICP. mode \"pairs\" uses at least three corresponding points (each { scan, part } as xyz in mm) and, with refine, ICP after that. voxel above 0 keeps one point per cell where they overlap. Undo restores the scan from before the merge.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "description": "auto (the default) or pairs."
+          },
+          "pairs": {
+            "type": "array",
+            "description": "Corresponding points, scan then the other cloud, in mm.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "scan": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "description": "A point on the scan.",
+                  "minItems": 3,
+                  "maxItems": 3
+                },
+                "part": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "description": "The matching point on the other cloud.",
+                  "minItems": 3,
+                  "maxItems": 3
+                }
+              },
+              "required": [
+                "scan",
+                "part"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "refine": {
+            "type": "boolean",
+            "description": "Run ICP after the pairs. On for an automatic merge always."
+          },
+          "voxel": {
+            "type": "number",
+            "description": "Voxel edge in mm. 0 leaves every point. Overlap of a merge is thinned to one point per voxel when this is above 0."
+          }
+        },
+        "additionalProperties": false
+      },
+      "readOnly": false,
+      "returnsFile": false,
+      "returnsImage": false
+    },
+    {
+      "name": "cloud.mesh",
+      "title": "Turn the point cloud into a mesh",
+      "description": "Build triangles over the points from their neighbours and normals, and replace the scan with that mesh so Mesh Tools and the Reverse engineer can work on it. Undo restores the cloud.",
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "readOnly": false,
+      "returnsFile": false,
+      "returnsImage": false
+    },
+    {
+      "name": "cloud.normals",
+      "title": "Estimate point normals",
+      "description": "Replace each point’s normal with one estimated from its neighbours, oriented out of the cloud. Undo restores the previous normals.",
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "readOnly": false,
+      "returnsFile": false,
+      "returnsImage": false
+    },
+    {
+      "name": "cloud.open_part",
+      "title": "Open another point cloud",
+      "description": "Open a second point cloud beside the scan — a PLY with no faces, or XYZ or PTS — to align and merge into it. It is drawn with the scan and is not saved until it is merged.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "bytes": {
+            "type": "string",
+            "format": "binary",
+            "description": "The file’s contents."
+          },
+          "name": {
+            "type": "string",
+            "description": "The file name, with its extension."
+          },
+          "units": {
+            "type": "string",
+            "enum": [
+              "mm",
+              "cm",
+              "m",
+              "in"
+            ],
+            "description": "The file’s units: mm (the default), cm, m or in. Everything is measured in mm once read."
+          }
+        },
+        "required": [
+          "bytes",
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "readOnly": false,
+      "returnsFile": false,
+      "returnsImage": false
+    },
+    {
+      "name": "cloud.parts",
+      "title": "List the other point clouds",
+      "description": "The point clouds opened beside the scan, and which one a merge would use.",
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "readOnly": true,
+      "returnsFile": false,
+      "returnsImage": false
+    },
+    {
+      "name": "cloud.remove_outliers",
+      "title": "Remove stray points",
+      "description": "Delete points whose distance to their neighbours is past sigma standard deviations, and connected clusters smaller than minCluster. Undo restores the cloud.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "sigma": {
+            "type": "number",
+            "description": "How many standard deviations a point may sit from its neighbours. 2.5 by default."
+          },
+          "minCluster": {
+            "type": "number",
+            "description": "Clusters smaller than this many points are deleted. 32 by default."
+          }
+        },
+        "additionalProperties": false
+      },
+      "readOnly": false,
+      "returnsFile": false,
+      "returnsImage": false
+    },
+    {
+      "name": "cloud.remove_table",
+      "title": "Remove the scanning table",
+      "description": "Find the large flat plane a point cloud was scanned on and, with apply, delete the points on it and within margin millimetres above it. Without apply, only reports how many points would go and the plane (nx, ny, nz, d). Undo restores the cloud. Refuses a triangle mesh.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "margin": {
+            "type": "number",
+            "description": "How far above the table, in mm, is still table. Points closer than this to the plane, on the table’s side, go."
+          },
+          "apply": {
+            "type": "boolean",
+            "description": "Delete the points. Without it, only a count comes back."
+          }
+        },
+        "additionalProperties": false
+      },
+      "readOnly": false,
+      "returnsFile": false,
+      "returnsImage": false
+    },
+    {
+      "name": "cloud.select_connected",
+      "title": "Select the connected piece",
+      "description": "Grow the current marking — or the vertices given — across neighbouring points, so one dab on the object takes the whole piece it belongs to.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "vertices": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "Point indices to grow from. The current marking, when omitted."
+          }
+        },
+        "additionalProperties": false
+      },
+      "readOnly": false,
+      "returnsFile": false,
+      "returnsImage": false
+    },
+    {
+      "name": "cloud.select_main",
+      "title": "Select the main object",
+      "description": "Mark every point of the largest connected piece of the cloud — the object, when the table and the specks are smaller pieces. A viewport shows the marking.",
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "readOnly": false,
+      "returnsFile": false,
+      "returnsImage": false
+    },
+    {
+      "name": "cloud.voxel",
+      "title": "Downsample the point cloud",
+      "description": "Keep one point per voxel of the given edge length, in mm: the mean of the points that fell in it. Undo restores the cloud.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "size": {
+            "type": "number",
+            "description": "Voxel edge in millimetres."
+          }
+        },
+        "required": [
+          "size"
+        ],
         "additionalProperties": false
       },
       "readOnly": false,
@@ -3542,7 +3813,7 @@
     {
       "name": "scan.open",
       "title": "Open a scan",
-      "description": "Open a mesh as the scan to measure — STL, PLY, OBJ, 3MF or GLB, or a STEP part cut into triangles — in place of the one there is; everything measured on the old one goes with it, so it refuses while the session holds measurements unless discard is true (the refusal names what is held). A reference part opened from a file stays, its alignment and maps gone (referenceKept); one made from the session’s own work goes (referenceDropped). Returns the scan: name, units, vertex and triangle counts, bounding box, centre and diagonal (size), mm. Not undoable: a new scan starts a new history.",
+      "description": "Open a mesh or a raw point cloud as the scan to measure — STL, PLY, OBJ, XYZ, PTS, 3MF or GLB, or a STEP part cut into triangles — in place of the one there is; everything measured on the old one goes with it, so it refuses while the session holds measurements unless discard is true (the refusal names what is held). A PLY with no faces and an XYZ or PTS file open as a point cloud. A reference part opened from a file stays, its alignment and maps gone (referenceKept); one made from the session’s own work goes (referenceDropped). Returns the scan: name, units, vertex and triangle counts, bounding box, centre and diagonal (size), mm. Not undoable: a new scan starts a new history.",
       "input": {
         "type": "object",
         "properties": {

@@ -97,7 +97,7 @@ export default {
 
   // Die leere Ansicht: die Eingangstür jedes Arbeitsbereichs.
   'start.measure.title': 'Elemente einpassen',
-  'start.measure.blurb': 'Lade einen Scan und klick dann Merkmale darauf an, um Kugeln, Zylinder und Ebenen einzupassen und zwischen ihnen zu messen. STL, PLY, OBJ, 3MF, GLB oder STEP, in Millimetern — alles bleibt in diesem Browser.',
+  'start.measure.blurb': 'Lade einen Scan und klick dann Merkmale darauf an, um Kugeln, Zylinder und Ebenen einzupassen und zwischen ihnen zu messen. STL, PLY, OBJ, XYZ, 3MF, GLB oder STEP, in Millimetern — alles bleibt in diesem Browser.',
   'start.scan': 'Scan',
   'start.scan.what': 'Das Bauteil, wie es gemessen wurde',
   'start.dropHere': 'Hier ablegen',
@@ -115,7 +115,7 @@ export default {
   // Die Statusleiste.
   'status.reading': 'Datei wird gelesen…',
   'status.reading.step': 'STEP-Datei wird gelesen — die CAD-Flächen werden vernetzt…',
-  'status.import.unsupported': 'Dateityp nicht unterstützt — nimm STL, PLY, OBJ, 3MF, GLB oder STEP.',
+  'status.import.unsupported': 'Dateityp nicht unterstützt — nimm STL, PLY, OBJ, XYZ, 3MF, GLB oder STEP.',
   'status.import.textureAlone': '{file} gehört zu einem texturierten Scan — öffne die Datei zusammen mit ihrer OBJ (wähle die OBJ, die .mtl und das Bild auf einmal aus oder zieh sie zusammen herein, oder leg ihren Ordner ab).',
   'status.anElement': 'Element',
   'status.selectSources': 'Wähle die Quellelemente im Bedienfeld.',

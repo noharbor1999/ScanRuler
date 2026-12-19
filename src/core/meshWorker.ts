@@ -8,11 +8,14 @@
 // nothing may run on a scan swapped out in the gap. An import can be staged:
 // prepared beside the models in use, put in their place when committed.
 
-import type { MeshGraph, ParsedMesh, TextureNote, Vec3 } from './types'
+import { isPointCloud, type MeshGraph, type ParsedMesh, type TextureNote, type Vec3 } from './types'
+import { connectedTo, filterCloud, findTable, largestComponent, maskOf, reestimateNormals, removeOutliers, removeTable, voxelDownsample } from './cloud/edit'
+import { meshFromCloud } from './cloud/meshCloud'
 import type { SerializedTree, WorkerRequest, WorkerResponse } from './workerProtocol'
 import { english, MessageError, msg as words, type Message, type Words } from '../i18n'
 import { parseSTL } from './parsers/stl'
 import { parsePLY } from './parsers/ply'
+import { parseXYZ } from './parsers/xyz'
 import { parseOBJ } from './parsers/obj'
 import { parse3MF } from './parsers/threemf'
 import { glbNeedsMeshopt, parseGLB, type MeshoptDecoderLike } from './parsers/glb'
@@ -130,7 +133,7 @@ function postScan(
   progress: (t: Words) => void,
   file?: ScanFileFacts,
 ): void {
-  if (crease.mode !== 'off') progress(words('worker.sharpEdges'))
+  if (crease.mode !== 'off' && g.triangleCount > 0) progress(words('worker.sharpEdges'))
   const { positions, indices, normals, wireSlots: slots, copyOf, crease: report } = scanRender(g, crease)
   // Kept: the posted one goes over with the rest.
   renderCopies.set(g, copyOf.slice())
@@ -177,10 +180,11 @@ function parseByName(name: string, buffer: ArrayBuffer, onProgress: (t: Words) =
   const ext = extensionOf(name)
   if (ext === 'stl') return parseSTL(buffer, onProgress)
   if (ext === 'ply') return parsePLY(buffer, onProgress)
+  if (ext === 'xyz' || ext === 'pts') return parseXYZ(buffer, onProgress)
   if (ext === 'obj') return parseOBJ(buffer, onProgress, companions)
   if (ext === '3mf') return parse3MF(buffer, onProgress, companions)
   if (ext === 'glb') return parseGLB(buffer, onProgress, companions, meshopt ?? undefined)
-  throw new Error(`Unsupported file type ".${ext}" — use STL, PLY, OBJ, 3MF, GLB or STEP.`)
+  throw new Error(`Unsupported file type ".${ext}" — use STL, PLY, OBJ, XYZ, 3MF, GLB or STEP.`)
 }
 
 /** The scan: a mesh, or a CAD part opened in a scan's place — cut finer
@@ -207,8 +211,13 @@ function parseNominal(
     const imported = parseSTEP(buffer, onProgress)
     return { parsed: imported.mesh, step: imported.info }
   }
+  if (ext === 'xyz' || ext === 'pts') {
+    throw new MessageError(words('parse.cloud.asReference'))
+  }
   if (ext === 'stl' || ext === 'ply' || ext === 'obj' || ext === '3mf' || ext === 'glb') {
-    return { parsed: parseByName(name, buffer, onProgress) }
+    const parsed = parseByName(name, buffer, onProgress)
+    if (parsed.kind === 'cloud') throw new MessageError(words('parse.cloud.asReference'))
+    return { parsed }
   }
   throw new Error(`Unsupported file type ".${ext}" — use STL, PLY, OBJ, 3MF, GLB or STEP.`)
 }
@@ -312,6 +321,7 @@ function needsMeshopt(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): boo
  *  reference gets — built on first use and kept until the scan or its
  *  vertices change. */
 function scanSurfaceOf(g: MeshGraph, progress: (t: Words) => void, why: Words): NominalSurface {
+  if (isPointCloud(g)) throw new MessageError(words('worker.needMesh'))
   let surface = scanSurfaces.get(g)
   if (!surface) {
     progress(why)
@@ -319,6 +329,15 @@ function scanSurfaceOf(g: MeshGraph, progress: (t: Words) => void, why: Words): 
     scanSurfaces.set(g, surface)
   }
   return surface
+}
+
+/** Mesh-only work: thickness, a shadow, a scan read as a surface. */
+function requireMesh(g: MeshGraph): void {
+  if (isPointCloud(g)) throw new MessageError(words('worker.needMesh'))
+}
+
+function requireCloud(g: MeshGraph): void {
+  if (!isPointCloud(g)) throw new MessageError(words('worker.needCloud'))
 }
 
 /** The scan was replaced or taken away: the plugins let go of what they made
@@ -627,7 +646,9 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
       post({ type: 'error', requestId: msg.requestId, ...said(words('worker.noModel')) })
       return
     }
-    const closed = closedVertices(mesh.positions, mesh.indices, renderCopies.get(mesh.held) ?? [])
+    const closed = mesh.indices.length === 0
+      ? new Uint8Array(mesh.positions.length / 3)
+      : closedVertices(mesh.positions, mesh.indices, renderCopies.get(mesh.held) ?? [])
     post({ type: 'closed-shells-ok', requestId: msg.requestId, closed }, [closed.buffer])
     return
   }
@@ -774,6 +795,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
     }
     try {
       if (msg.type === 'heights') {
+        requireMesh(graph)
         if (!scanSolid) scanSolid = buildSolidIndex(graph.positions, graph.indices)
         if (msg.corners) {
           const { values, corners, weights } = firstHitsAt(scanSolid, graph.positions, msg.grid)
@@ -783,9 +805,11 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
           post({ type: 'heights-ok', requestId: msg.requestId, values }, [values.buffer])
         }
       } else if (msg.type === 'scan-rim') {
+        requireMesh(graph)
         const rim = scanRim(graph.positions, graph.indices, scanLoops(graph), msg.index)
         post({ type: 'scan-rim-ok', requestId: msg.requestId, rim }, rim ? [rim.vertices.buffer, rim.positions.buffer, rim.corners.buffer] : [])
       } else {
+        requireMesh(graph)
         const rims = scanRims(graph.positions, scanLoops(graph), msg.rims)
         const noise = localNoise(graph, msg.sample)
         const tessellation = tessellationOf(graph, msg.sample)
@@ -818,6 +842,33 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
       return
     }
     try {
+      // A point cloud has no volume and no triangles: the centroid is the
+      // mean of the points, marked or all of them.
+      if (graph.triangleCount === 0) {
+        const verts = msg.vertices
+        let cx = 0, cy = 0, cz = 0, n = 0
+        if (verts) {
+          checkVertices(verts, graph.vertexCount)
+          for (let i = 0; i < verts.length; i++) {
+            const v = verts[i] * 3
+            cx += graph.positions[v]
+            cy += graph.positions[v + 1]
+            cz += graph.positions[v + 2]
+            n++
+          }
+        } else {
+          for (let v = 0; v < graph.vertexCount; v++) {
+            cx += graph.positions[v * 3]
+            cy += graph.positions[v * 3 + 1]
+            cz += graph.positions[v * 3 + 2]
+            n++
+          }
+        }
+        if (n === 0) throw new Error('The marked surface holds no points — mark a wider patch.')
+        const area: [number, number, number] = [cx / n, cy / n, cz / n]
+        post({ type: 'centroid-ok', requestId: msg.requestId, result: { volume: null, area, closed: false, volumeMm3: 0 } })
+        return
+      }
       // A marked surface is its whole triangles — the ones the tint colours.
       let indices = graph.indices
       if (msg.vertices) {
@@ -838,6 +889,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
       return
     }
     try {
+      requireMesh(graph)
       let surface: NominalSurface
       if (msg.vertices) {
         // Only the marked triangles are surface the mirror images may land
@@ -872,6 +924,79 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
         directions,
       })
       post({ type: 'symmetry-ok', requestId: msg.requestId, result })
+    } catch (e) {
+      post({ type: 'error', requestId: msg.requestId, ...errorOf(e) })
+    }
+    return
+  }
+
+  if (msg.type === 'cloud-edit') {
+    if (!graph) {
+      post({ type: 'error', requestId: msg.requestId, ...said(words('worker.noScan')) })
+      return
+    }
+    try {
+      requireCloud(graph)
+      const g = graph
+      const send = (body: Omit<Extract<import('./workerProtocol').WorkerResponse, { type: 'cloud-edit-ok' }>, 'type' | 'requestId'>, transfer: Transferable[] = []) => {
+        post({ type: 'cloud-edit-ok', requestId: msg.requestId, ...body }, transfer)
+      }
+      if (msg.op === 'copy') {
+        const positions = g.positions.slice()
+        const normals = g.normals.slice()
+        send({ kept: g.vertexCount, removed: 0, positions, normals }, [positions.buffer, normals.buffer])
+        return
+      }
+      if (msg.op === 'select') {
+        const vertices = msg.mode === 'connected' && msg.vertices
+          ? connectedTo(g, msg.vertices)
+          : largestComponent(g)
+        send({ kept: vertices.length, removed: g.vertexCount - vertices.length, vertices }, [vertices.buffer])
+        return
+      }
+      if (msg.op === 'table' && !msg.apply) {
+        const found = findTable(g, msg.margin ?? 1)
+        if (!found) throw new MessageError(words('cloud.table.none'))
+        send({ kept: g.vertexCount - found.count, removed: found.count, plane: found.plane })
+        return
+      }
+      let next: { positions: Float32Array; normals: Float32Array } | null = null
+      let indices: Uint32Array | undefined
+      let removed = 0
+      if (msg.op === 'table') {
+        const cut = removeTable(g, msg.margin ?? 1)
+        if (!cut) throw new MessageError(words('cloud.table.none'))
+        next = cut.points
+        removed = cut.removed
+      } else if (msg.op === 'outliers') {
+        const cut = removeOutliers(g, msg.sigma ?? 2.5, msg.minCluster ?? 32)
+        next = cut.points
+        removed = cut.removed
+      } else if (msg.op === 'voxel') {
+        next = voxelDownsample(g.positions, g.normals, msg.size ?? 1)
+        removed = g.vertexCount - next.positions.length / 3
+      } else if (msg.op === 'normals') {
+        next = reestimateNormals(g.positions)
+      } else if (msg.op === 'mesh') {
+        const mesh = meshFromCloud(g)
+        if (mesh.indices.length < 3) throw new MessageError(words('cloud.mesh.none'))
+        indices = mesh.indices
+        next = { positions: g.positions.slice(), normals: g.normals.slice() }
+      } else if (msg.op === 'filter') {
+        if (!msg.vertices || msg.vertices.length === 0) throw new MessageError(words('cloud.select.none'))
+        const keep = maskOf(g.vertexCount, msg.vertices, msg.keep !== false)
+        next = filterCloud(g.positions, g.normals, keep)
+        removed = g.vertexCount - next.positions.length / 3
+        if (next.positions.length < 9) throw new MessageError(words('cloud.select.none'))
+      } else throw new Error(`Unknown cloud edit "${msg.op}".`)
+      if (!next) throw new Error('The cloud edit produced nothing.')
+      // A copy: transferring the graph's own buffers would detach them.
+      const positions = next.positions.slice()
+      const normals = next.normals.slice()
+      send(
+        { kept: positions.length / 3, removed, positions, normals, ...(indices ? { indices } : {}) },
+        [positions.buffer, normals.buffer, ...(indices ? [indices.buffer] : [])],
+      )
     } catch (e) {
       post({ type: 'error', requestId: msg.requestId, ...errorOf(e) })
     }
@@ -948,6 +1073,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
     }
     try {
       // On the aligned vertices, as a cut is.
+      requireMesh(graph)
       const cut = shadowMesh(graph.positions, graph.indices, msg.frame, { tolerance: msg.tolerance, play: msg.play, smoothDeg: msg.smoothDeg })
       post(
         { type: 'section-ok', requestId: msg.requestId, points: cut.points, offsets: cut.offsets, normals: cut.normals, shadow: cut.shadow },
@@ -965,6 +1091,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
       return
     }
     try {
+      requireMesh(graph)
       if (!scanSolid) {
         progress(words('worker.thickness.indexing'))
         scanSolid = buildSolidIndex(graph.positions, graph.indices)
@@ -1023,6 +1150,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
       return
     }
     try {
+      requireMesh(graph)
       const scan = scanSurfaceOf(graph, progress, words('worker.reference.preparing'))
       const spacing = sampleSpacing(meshArea(mesh.positions, mesh.indices), msg.spacing, meshLongEdges(mesh.positions, mesh.indices))
       progress(words('worker.reference.cutting', { spacing }))
@@ -1057,6 +1185,7 @@ function handle(msg: Exclude<WorkerRequest, { type: 'align-abort' }>): void {
     }
     try {
       const g = graph
+      requireMesh(g)
       // Preparing the scan, the first time, takes about a third of the
       // whole: the bar gives it that share.
       const fresh = !scanTrees.has(g)

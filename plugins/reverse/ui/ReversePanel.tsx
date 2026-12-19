@@ -253,7 +253,7 @@ export function ReversePanel({ onOpenScan, onExportStep, onExportMesh, onCompare
             </p>
           </InfoDot>
         </div>
-        <ModelSlot role="Scan" name={fileName} detail={`${triangleCount.toLocaleString('en-US')} triangles`} dotColor="#8b9099" busy={busy} onOpen={onOpenScan} />
+        <ModelSlot role="Scan" name={fileName} detail={triangleCount === 0 ? `${useStore.getState().vertexCount.toLocaleString('en-US')} points` : `${triangleCount.toLocaleString('en-US')} triangles`} dotColor="#8b9099" busy={busy} onOpen={onOpenScan} />
         <p className="hint" data-test="kernel-status">
           {kernelStatus === 'idle' && 'CAD kernel: waiting.'}
           {kernelStatus === 'loading' && (

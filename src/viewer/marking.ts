@@ -15,6 +15,8 @@ import { growFace } from '../core/geometry/faceGrow'
 import { triangleAdjacency } from '../core/geometry/triangleAdjacency'
 import type { RegionColors } from './regionColors'
 import { DEFAULT_THEME, type ViewTheme } from './viewThemes'
+import { cloudGridOf } from './pointCloudView'
+import { forPointsInBox } from '../core/geometry/pointCloud'
 import { frontSurface } from './frontSurface'
 import { modHeld } from '../ui/platform'
 
@@ -230,7 +232,7 @@ function pixelSpan(
  * either. `outline` is in pixels of `container`, the viewport's box.
  */
 export function seenInOutline(
-  mesh: THREE.Mesh,
+  mesh: THREE.Mesh | THREE.Points,
   camera: THREE.OrthographicCamera | THREE.PerspectiveCamera,
   container: { clientWidth: number; clientHeight: number },
   outline: { x: number; y: number }[],
@@ -240,10 +242,42 @@ export function seenInOutline(
   if (outline.length < 3) return
   const geometry = mesh.geometry as THREE.BufferGeometry
   const index = geometry.getIndex()
-  if (!index) return
-  const pos = (geometry.getAttribute('position') as THREE.BufferAttribute).array as Float32Array
-  const idx = index.array as ArrayLike<number>
+  const position = geometry.getAttribute('position') as THREE.BufferAttribute | undefined
+  if (!position) return
+  const pos = position.array as Float32Array
   const vertexCount = pos.length / 3
+  // A point cloud has no triangles: a point inside the outline is marked
+  // as itself, named three times so the caller can treat it as a corner.
+  if (!index) {
+    const w = container.clientWidth || 1
+    const h = container.clientHeight || 1
+    mesh.updateWorldMatrix(true, false)
+    const frame = mesh.matrixWorld
+    camera.updateMatrixWorld()
+    const toView = new THREE.Matrix4().multiplyMatrices(camera.matrixWorldInverse, frame)
+    const toClip = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, toView)
+    const inside = polygonTester(outline)
+    const p = new THREE.Vector3()
+    const nrm = (geometry.getAttribute('normal') as THREE.BufferAttribute | undefined)?.array as Float32Array | undefined
+    const viewLocal = new THREE.Vector3(0, 0, -1)
+      .applyQuaternion(camera.quaternion)
+      .applyMatrix3(new THREE.Matrix3().setFromMatrix4(frame).invert())
+    for (let v = 0; v < vertexCount; v++) {
+      p.set(pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]).applyMatrix4(toClip)
+      if (p.z < -1 || p.z > 1) continue
+      const x = ((p.x + 1) / 2) * w
+      const y = ((1 - p.y) / 2) * h
+      if (!inside(x, y)) continue
+      if (!through && nrm) {
+        const facing = nrm[v * 3] * viewLocal.x + nrm[v * 3 + 1] * viewLocal.y + nrm[v * 3 + 2] * viewLocal.z
+        if (facing > 0) continue
+      }
+      visit(v, v, v)
+    }
+    void toView
+    return
+  }
+  const idx = index.array as ArrayLike<number>
 
   const w = container.clientWidth || 1
   const h = container.clientHeight || 1
@@ -340,7 +374,7 @@ export interface MarkingContext {
   raycaster: THREE.Raycaster
   regions: RegionColors
   setPickRay(clientX: number, clientY: number): void
-  mesh(): THREE.Mesh | null
+  mesh(): THREE.Mesh | THREE.Points | null
   /** The mesh's paint-mask attribute — flagged dirty after every gesture that
    *  moved the marking. */
   paintAttr(): THREE.BufferAttribute | null
@@ -618,7 +652,10 @@ export class SurfaceMarking {
     const attr = this.ctx.paintAttr()
     if (!this.paint || !mesh || !attr) return
     const index = (mesh.geometry as THREE.BufferGeometry).getIndex()
-    if (!index || !this.ctx.regions.invertPaint(index.array)) return
+    const flipped = !index || index.count === 0
+      ? this.ctx.regions.invertPaintVertices()
+      : this.ctx.regions.invertPaint(index.array)
+    if (!flipped) return
     attr.needsUpdate = true
     this.ctx.invalidate()
     this.ctx.onPaintChange(this.ctx.regions.paintCount)
@@ -632,7 +669,8 @@ export class SurfaceMarking {
     const attr = this.ctx.paintAttr()
     if (!this.paint || !mesh || !attr) return
     const index = (mesh.geometry as THREE.BufferGeometry).getIndex()
-    if (!index || !this.ctx.regions.growPaint(index.array, by)) return
+    if (!index) return
+    if (!this.ctx.regions.growPaint(index.array, by)) return
     attr.needsUpdate = true
     this.ctx.invalidate()
     this.ctx.onPaintChange(this.ctx.regions.paintCount)
@@ -672,6 +710,10 @@ export class SurfaceMarking {
     const attr = this.ctx.paintAttr()
     if (!mesh || !brush || !attr) return
     const geometry = mesh.geometry as THREE.BufferGeometry
+    if (!geometry.getIndex()) {
+      this.markCloudFace(clientX, clientY, erase)
+      return
+    }
     // Without the tree the ray goes through every triangle: worth it for
     // the click, not for every move of a drag after it.
     if (!geometry.boundsTree && this.paintLast) return
@@ -771,12 +813,95 @@ export class SurfaceMarking {
    * under the cursor does. That same test keeps a stroke near an edge from
    * spilling onto the face around the corner.
    */
+  /** Mark the points of a cloud within the brush of the hit, facing the
+   *  same way so a stroke does not reach through to the far side. */
+  private dabCloud(erase: boolean): void {
+    const mesh = this.ctx.mesh()
+    const brush = this.paint
+    const attr = this.ctx.paintAttr()
+    if (!mesh || !brush || !attr) return
+    const hit = this.ctx.raycaster.intersectObject(mesh, false)[0]
+    if (!hit) return
+    const geometry = mesh.geometry as THREE.BufferGeometry
+    const pos = (geometry.getAttribute('position') as THREE.BufferAttribute | undefined)?.array as Float32Array | undefined
+    if (!pos) return
+    const nrm = (geometry.getAttribute('normal') as THREE.BufferAttribute | undefined)?.array as Float32Array | undefined
+    const v0 = hit.index ?? hit.faceIndex ?? 0
+    this.ctx.partGroup.updateWorldMatrix(true, false)
+    const centre = this.ctx.partGroup.worldToLocal(this.scratchD.copy(hit.point))
+    const r2 = (brush.diameter / 2) ** 2
+    const nx = nrm ? nrm[v0 * 3] : 0
+    const ny = nrm ? nrm[v0 * 3 + 1] : 0
+    const nz = nrm ? nrm[v0 * 3 + 2] : 1
+    const n = pos.length / 3
+    const regions = this.ctx.regions
+    for (let v = 0; v < n; v++) {
+      const dx = pos[v * 3] - centre.x
+      const dy = pos[v * 3 + 1] - centre.y
+      const dz = pos[v * 3 + 2] - centre.z
+      if (dx * dx + dy * dy + dz * dz > r2) continue
+      if (nrm && nrm[v * 3] * nx + nrm[v * 3 + 1] * ny + nrm[v * 3 + 2] * nz < 0.3) continue
+      regions.markVertex(v, erase)
+    }
+    attr.needsUpdate = true
+    this.ctx.invalidate()
+  }
+
+  /** Mark a cloud face: points whose normals agree with the one clicked,
+   *  within the marker's angle, reached by walking nearby points. */
+  private markCloudFace(clientX: number, clientY: number, erase: boolean): void {
+    const mesh = this.ctx.mesh()
+    const brush = this.paint
+    const attr = this.ctx.paintAttr()
+    if (!mesh || !brush || !attr) return
+    this.ctx.setPickRay(clientX, clientY)
+    const hit = this.ctx.raycaster.intersectObject(mesh, false)[0]
+    if (!hit) return
+    const geometry = mesh.geometry as THREE.BufferGeometry
+    const pos = (geometry.getAttribute('position') as THREE.BufferAttribute).array as Float32Array
+    const nrm = (geometry.getAttribute('normal') as THREE.BufferAttribute | undefined)?.array as Float32Array | undefined
+    const seed = hit.index ?? hit.faceIndex ?? 0
+    const angle = ((brush.faceAngle ?? 30) * Math.PI) / 180
+    const cos = Math.cos(angle)
+    const n = pos.length / 3
+    const seen = new Uint8Array(n)
+    const queue = [seed]
+    seen[seed] = 1
+    const regions = this.ctx.regions
+    const grid = cloudGridOf(geometry)
+    const reach = grid.cell * 2.5
+    while (queue.length > 0) {
+      const v = queue.pop()!
+      regions.markVertex(v, erase)
+      const nx = nrm ? nrm[v * 3] : 0
+      const ny = nrm ? nrm[v * 3 + 1] : 0
+      const nz = nrm ? nrm[v * 3 + 2] : 1
+      const x = pos[v * 3], y = pos[v * 3 + 1], z = pos[v * 3 + 2]
+      forPointsInBox(grid, pos, [x - reach, y - reach, z - reach], [x + reach, y + reach, z + reach], (w) => {
+        if (seen[w]) return
+        if (nrm) {
+          const agree = brush.faceFollow
+            ? nrm[w * 3] * nx + nrm[w * 3 + 1] * ny + nrm[w * 3 + 2] * nz
+            : nrm[w * 3] * (nrm[seed * 3] ?? 0) + nrm[w * 3 + 1] * (nrm[seed * 3 + 1] ?? 0) + nrm[w * 3 + 2] * (nrm[seed * 3 + 2] ?? 1)
+          if (agree < cos) return
+        }
+        seen[w] = 1
+        queue.push(w)
+      })
+    }
+    attr.needsUpdate = true
+    this.ctx.invalidate()
+  }
+
   private dab(clientX: number, clientY: number, erase: boolean): void {
     const mesh = this.ctx.mesh()
     if (!mesh || !this.paint || !this.ctx.paintAttr()) return
     const geometry = mesh.geometry as THREE.BufferGeometry
     this.ctx.setPickRay(clientX, clientY)
-    if (!geometry.getIndex()) return
+    if (!geometry.getIndex()) {
+      if (geometry.getAttribute('position')) this.dabCloud(erase)
+      return
+    }
     // The sweep needs the tree; without it — still being built off the
     // thread — the ray would go through every triangle for nothing. The dab
     // is held instead, as the ray it is cast along, and laid when the tree
@@ -1140,13 +1265,16 @@ export class SurfaceMarking {
     }
     const geometry = mesh.geometry as THREE.BufferGeometry
     const index = geometry.getIndex()
-    if (!index) {
-      this.brushRing.visible = false
-      return
-    }
     const pos = (geometry.getAttribute('position') as THREE.BufferAttribute).array as Float32Array
-    const f = hit.faceIndex * 3
-    const normal = this.faceNormal(pos, index.getX(f), index.getX(f + 1), index.getX(f + 2))
+    let normal: THREE.Vector3 | null
+    if (!index) {
+      const v = hit.index ?? hit.faceIndex ?? 0
+      const nrm = geometry.getAttribute('normal') as THREE.BufferAttribute | undefined
+      normal = nrm ? this.scratchA.fromBufferAttribute(nrm, v).clone().normalize() : new THREE.Vector3(0, 0, 1)
+    } else {
+      const f = hit.faceIndex * 3
+      normal = this.faceNormal(pos, index.getX(f), index.getX(f + 1), index.getX(f + 2))
+    }
     if (!normal) {
       this.brushRing.visible = false
       return

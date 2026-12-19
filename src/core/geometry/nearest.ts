@@ -67,7 +67,12 @@ export function scanSpot(graph: MeshGraph, at: { vertex: number } | { point: Vec
     vertex = hit.vertex
     distance = hit.distance
   }
-  const triangle = triangleOf(graph.indices, vertex)
+  // A click on a mesh hands the fit the triangle under the cursor. A point
+  // cloud has none: the vertex itself, named three times, is the seed a
+  // click on that point gives.
+  const triangle = graph.triangleCount === 0
+    ? ([vertex, vertex, vertex] as [number, number, number])
+    : triangleOf(graph.indices, vertex)
   if (!triangle) throw new Error(`Vertex ${vertex} is not a corner of any triangle of the scan.`)
   const p = graph.positions
   const n = graph.normals
