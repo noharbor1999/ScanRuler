@@ -13,11 +13,11 @@ export default {
   'model.none.image': 'No image loaded',
   'model.dropHint': 'Drop it anywhere in the window.',
   /** The files a scan is opened from, and the unit they are read in. */
-  'model.formats.scan': 'STL, PLY, OBJ, 3MF, GLB or STEP · mm', // units-ok: the unit a scan file is read in, not the display's
+  'model.formats.scan': 'STL, PLY, OBJ, XYZ, 3MF, GLB or STEP · mm', // units-ok: the unit a scan file is read in, not the display's
 
   'panel.model': 'Model',
   'panel.model.info.title': 'The scan',
-  'panel.model.info.formats': 'The part as measured — an <b>STL</b>, <b>PLY</b> or <b>OBJ</b> from your scanner. Drop it anywhere in the window, or use the button.',
+  'panel.model.info.formats': 'The part as measured — an <b>STL</b>, <b>PLY</b>, <b>OBJ</b> or a raw point cloud (<b>PLY</b> without faces, <b>XYZ</b>) from your scanner. Drop it anywhere in the window, or use the button.',
   'panel.model.info.local': 'Units are assumed to be millimetres. Nothing is uploaded: the file is read and the whole measurement runs in this browser.',
 
   'panel.create': 'Create element',
@@ -126,4 +126,35 @@ export default {
   'comb.smoothing.hint': 'How long a stretch of a scanned or detected edge each reading is smoothed over. Fitted curves are exact and not smoothed.',
   'comb.length': 'Length',
   'comb.length.title': 'The teeth {scale}× as long as they are drawn by themselves',
+
+  // A raw point cloud: cleanup, a mesh, and merging another cloud.
+  'cloud.title': 'Point cloud',
+  'cloud.info': 'The scan is points, with no triangles. Clean the table and the stray points, thin it, then turn it into a mesh — or open a second cloud and merge it on. Every edit can be undone.',
+  'cloud.table': 'Remove table',
+  'cloud.table.margin': 'Above the table',
+  'cloud.table.preview': 'Preview',
+  'cloud.outliers': 'Remove stray points',
+  'cloud.voxel': 'Downsample',
+  'cloud.voxel.size': 'Voxel size',
+  'cloud.normals': 'Estimate normals',
+  'cloud.mesh': 'Make mesh',
+  'cloud.selectMain': 'Select main object',
+  'cloud.selectConnected': 'Select connected',
+  'cloud.invert': 'Invert selection',
+  'cloud.delete': 'Delete selected',
+  'cloud.keep': 'Keep selected only',
+  'cloud.other': 'Another cloud',
+  'cloud.other.open': 'Open…',
+  'cloud.mergeAuto': 'Auto merge',
+  'cloud.pairs': 'Pick pairs',
+  'cloud.pairs.stop': 'Stop picking',
+  'cloud.pairs.hint': 'Click a point on the scan, then the same point on the other cloud. Three pairs at least.',
+  'cloud.mergePairs': 'Merge from pairs',
+  'cloud.refine': 'Refine with ICP',
+  'cloud.dedupe': 'Overlap voxel',
+  'cloud.status.table': 'The table holds {n} points.',
+  'cloud.status.done': '{removed} points removed — {vertices} left.',
+  'cloud.status.mesh': 'Mesh built — {triangles} triangles.',
+  'cloud.status.selected': '{n} points selected.',
+  'cloud.status.merged': 'Clouds merged — {vertices} points, {rms} apart where they overlap.',
 } as const

@@ -16,6 +16,7 @@ import { exportCommands, projectCommands } from './core/files'
 import { flatCommands } from './core/flat'
 import { guideCommands } from './core/guide'
 import { scanCommands } from './core/scan'
+import { cloudCommands } from './core/cloud'
 import { segmentCommands } from './core/segment'
 import { sectionCommands } from './core/section'
 import { historyCommands, reportCommands, sessionCommands, workspaceCommands } from './core/session'
@@ -35,6 +36,7 @@ export function registerCoreCommands(): void {
   registerCommands('session', sessionCommands)
   registerCommands('workspace', workspaceCommands)
   registerCommands('scan', [...scanCommands, ...segmentCommands])
+  registerCommands('cloud', cloudCommands)
   registerCommands('element', elementCommands)
   registerCommands('dimension', dimensionCommands)
   registerCommands('align', alignCommands)

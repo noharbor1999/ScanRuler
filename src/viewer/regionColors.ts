@@ -604,6 +604,16 @@ export class RegionColors {
    * Returns whether there was a mask to turn — what tells the caller the
    * paint attribute needs an upload.
    */
+  /** Turn every scan vertex's marking, for a point cloud that has no
+   *  triangles to walk. */
+  invertPaintVertices(): boolean {
+    const mask = this.paintMask
+    if (!mask) return false
+    for (let v = 0; v < this.scanVertices; v++) mask[v] = mask[v] ? 0 : 1
+    this.paintMoved()
+    return true
+  }
+
   invertPaint(triangles: ArrayLike<number>): boolean {
     const mask = this.paintMask
     if (!mask) return false

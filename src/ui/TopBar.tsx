@@ -273,7 +273,9 @@ export function TopBar({
         <div className="partchip file-info" title={fileName}>
           <b>{fileName}</b>
           <span>
-            {t('shell.part.counts', { triangles: t('number.count', { n: triangleCount }), vertices: t('number.count', { n: vertexCount }) })}
+            {triangleCount === 0
+              ? t('shell.part.counts.cloud', { n: vertexCount })
+              : t('shell.part.counts', { triangles: t('number.count', { n: triangleCount }), vertices: t('number.count', { n: vertexCount }) })}
           </span>
         </div>
       )}

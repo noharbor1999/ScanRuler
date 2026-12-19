@@ -182,6 +182,7 @@ export function buildScanMesh(scene: SceneManager | null, format: MeshFormat): B
   const positions = geometry.getAttribute('position')?.array as Float32Array | undefined
   if (!positions) return null
   const index = geometry.getIndex()?.array as Uint32Array | Uint16Array | undefined
+  if (!index || index.length === 0) return null
   const colors = geometry.getAttribute('surface')?.array as Uint8Array | undefined
   const align = useDeviation.getState().align
   const moved = align !== null || store.appliedAlignment !== null

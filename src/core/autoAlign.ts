@@ -188,6 +188,12 @@ function prepare(g: MeshGraph, smoothing: number): Prepared {
   const { positions: p, indices, vertexCount } = g
   const area = new Float64Array(vertexCount)
   let total = 0
+  // A point cloud votes one share per point: there are no triangles to
+  // weigh a vertex by.
+  if (indices.length === 0) {
+    area.fill(1)
+    total = vertexCount
+  }
   for (let t = 0; t < indices.length; t += 3) {
     const a = indices[t] * 3, b = indices[t + 1] * 3, c = indices[t + 2] * 3
     const ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2]
@@ -931,7 +937,7 @@ export interface AutoAlignOptions {
 
 /** Propose the coordinate system of a scan — see the head of this file. */
 export function autoAlign(g: MeshGraph, opts: AutoAlignOptions = {}): AutoAlignResult {
-  if (g.vertexCount < 4 || g.triangleCount < 4) throw new MessageError(msg('align.auto.tooLittle'))
+  if (g.vertexCount < 4 || (g.triangleCount > 0 && g.triangleCount < 4)) throw new MessageError(msg('align.auto.tooLittle'))
   const pre = prepare(g, opts.smoothing ?? 2)
   if (!(pre.total > 0)) throw new MessageError(msg('align.auto.tooLittle'))
   const votes = vote(pre)

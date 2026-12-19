@@ -20,7 +20,7 @@ export default {
   'deviation.models.info.title': 'Scan and reference',
   'deviation.model.info': 'The part as measured — an <b>STL</b>, <b>PLY</b> or <b>OBJ</b> in millimetres. Drop it anywhere in the window. Measuring against an element needs nothing else: the element is measured on this same scan.',
   'deviation.models.info.both': 'The part as scanned, and the nominal CAD part it should match. Drop either one anywhere in the window. Nothing is uploaded.',
-  'deviation.models.info.formats': 'The scan is an <b>STL</b>, <b>PLY</b> or <b>OBJ</b> in millimetres. The reference takes those too, and also a <b>STEP</b> file straight from CAD — its exact surfaces are tessellated here, finely enough that the conversion sits well below anything the scan can resolve.',
+  'deviation.models.info.formats': 'The scan is an <b>STL</b>, <b>PLY</b>, <b>OBJ</b> or a raw point cloud (<b>XYZ</b>, or a <b>PLY</b> with no faces) in millimetres. The reference takes the mesh formats, and also a <b>STEP</b> file straight from CAD — its exact surfaces are tessellated here, finely enough that the conversion sits well below anything the scan can resolve.',
   /** Under the reference's name: its triangles, and the chord tolerance a STEP file was cut at. {tolerance} is a length with its unit. */
   'deviation.reference.detail.step': { one: '{n} triangle · STEP at {tolerance}', other: '{n} triangles · STEP at {tolerance}' },
   /** What the empty reference slot opens. */

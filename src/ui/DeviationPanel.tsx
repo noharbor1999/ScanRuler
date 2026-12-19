@@ -128,6 +128,7 @@ export function DeviationPanel({
   const t = useT()
   const scanName = useStore((s) => s.fileName)
   const scanTriangles = useStore((s) => s.triangleCount)
+  const scanVertices = useStore((s) => s.vertexCount)
   const scanBusy = useStore((s) => s.busy)
   // Only the slice this panel actually reads: the store is also written on
   // every map repaint and probe, and re-rendering the whole panel for fields
@@ -308,7 +309,7 @@ export function DeviationPanel({
         <ModelSlot
           role="Scan"
           name={scanName}
-          detail={t('count.triangles', { n: scanTriangles })}
+          detail={scanTriangles === 0 ? t('count.points', { n: scanVertices }) : t('count.triangles', { n: scanTriangles })}
           dotColor="#8b9099"
           busy={busy}
           onOpen={onOpenScan}

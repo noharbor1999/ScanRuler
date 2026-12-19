@@ -37,6 +37,9 @@ export interface CurvatureGraph {
  *  on a vertex no triangle with an area uses. */
 export function meanCurvature(graph: CurvatureGraph, smoothing = CURVATURE_SMOOTHING): Float32Array {
   const { positions: p, indices, normals, adjOffsets, adjList, vertexCount } = graph
+  // A point cloud has no triangles for the cotangent Laplacian; the
+  // curvature map stays empty rather than inventing a surface.
+  if (indices.length === 0) return new Float32Array(vertexCount)
   // Σ (cot α + cot β)(x_w − x_v) over a vertex's edges, gathered a triangle
   // at a time: each corner's cotangent belongs to the edge across from it.
   const lap = new Float64Array(vertexCount * 3)

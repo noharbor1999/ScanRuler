@@ -27,6 +27,9 @@ import { rigidApplyToPoints, rigidRotateVectors, type Rigid } from '../deviation
 import type { Vec3 } from '../types'
 import { transformFrame, type SectionFrame } from './frame'
 import type { ShadowShape } from './shadow'
+import { cloudSpacing } from '../geometry/pointCloud'
+import { orthoBasis } from '../fit/linalg'
+import { extentOf } from '../geometry/bounds'
 
 export interface SectionCut {
   /** x,y,z per point, chain by chain, in the scan's own coordinates. */
@@ -69,7 +72,8 @@ export function sliceMesh(
 ): SectionCut {
   const vertexCount = positions.length / 3
   const triangleCount = indices.length / 3
-  if (vertexCount === 0 || triangleCount === 0) return emptyCut()
+  if (vertexCount === 0) return emptyCut()
+  if (triangleCount === 0) return sliceCloud(positions, origin, normal, opts)
   const nl = Math.hypot(normal[0], normal[1], normal[2])
   if (!(nl > 0)) return emptyCut()
   const nx = normal[0] / nl
@@ -378,4 +382,117 @@ export function chainBounds(chains: EdgeChains): { min: Vec2; max: Vec2 } | null
     if (y > y1) y1 = y
   }
   return { min: [x0, y0], max: [x1, y1] }
+}
+
+/**
+ * A point cloud cut by a plane: the points that lie within a band of it,
+ * chained by walking to the nearest unused neighbour. The band is a couple
+ * of the cloud's own spacings, so a dense scan gives a thin cut and a
+ * sparse one still finds a line. Chains shorter than `minLength` are
+ * dropped, as they are for a mesh.
+ */
+function sliceCloud(
+  positions: Float32Array,
+  origin: Vec3,
+  normal: Vec3,
+  opts: SliceOptions,
+): SectionCut {
+  const vertexCount = positions.length / 3
+  const nl = Math.hypot(normal[0], normal[1], normal[2])
+  if (!(nl > 0) || vertexCount === 0) return emptyCut()
+  const nx = normal[0] / nl
+  const ny = normal[1] / nl
+  const nz = normal[2] / nl
+  const d0 = nx * origin[0] + ny * origin[1] + nz * origin[2]
+  const spacing = cloudSpacing(positions, vertexCount)
+  const { min, max } = extentOf(positions, vertexCount)
+  const diag = Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2])
+  const band = Math.max(spacing * 2, diag * 0.002, 1e-6)
+  const hit: number[] = []
+  for (let v = 0; v < vertexCount; v++) {
+    const d = nx * positions[v * 3] + ny * positions[v * 3 + 1] + nz * positions[v * 3 + 2] - d0
+    if (Math.abs(d) <= band) hit.push(v)
+  }
+  if (hit.length === 0) return emptyCut()
+
+  const n: Vec3 = [nx, ny, nz]
+  const [u, v] = orthoBasis(n)
+  const uv = new Float64Array(hit.length * 2)
+  for (let i = 0; i < hit.length; i++) {
+    const p = hit[i] * 3
+    const x = positions[p] - origin[0]
+    const y = positions[p + 1] - origin[1]
+    const z = positions[p + 2] - origin[2]
+    uv[i * 2] = x * u[0] + y * u[1] + z * u[2]
+    uv[i * 2 + 1] = x * v[0] + y * v[1] + z * v[2]
+  }
+
+  const used = new Uint8Array(hit.length)
+  const gap = Math.max(spacing * 4, band * 2)
+  const chains: number[][] = []
+  for (let s = 0; s < hit.length; s++) {
+    if (used[s]) continue
+    const chain = [s]
+    used[s] = 1
+    const grow = (fromEnd: boolean) => {
+      for (;;) {
+        const at = fromEnd ? chain[chain.length - 1] : chain[0]
+        let best = -1
+        let bestD = gap
+        for (let j = 0; j < hit.length; j++) {
+          if (used[j]) continue
+          const d = Math.hypot(uv[j * 2] - uv[at * 2], uv[j * 2 + 1] - uv[at * 2 + 1])
+          if (d < bestD) {
+            bestD = d
+            best = j
+          }
+        }
+        if (best < 0) break
+        used[best] = 1
+        if (fromEnd) chain.push(best)
+        else chain.unshift(best)
+      }
+    }
+    grow(true)
+    grow(false)
+    chains.push(chain)
+  }
+
+  const minLength = opts.minLength ?? 0
+  const kept = chains.filter((c) => {
+    if (c.length < 2) return false
+    let len = 0
+    for (let i = 1; i < c.length; i++) {
+      len += Math.hypot(uv[c[i] * 2] - uv[c[i - 1] * 2], uv[c[i] * 2 + 1] - uv[c[i - 1] * 2 + 1])
+    }
+    return len >= minLength
+  })
+  if (kept.length === 0) return emptyCut()
+
+  let total = 0
+  for (const c of kept) total += c.length
+  const points = new Float32Array(total * 3)
+  const normals = new Float32Array(total * 3)
+  const offsets = new Uint32Array(kept.length + 1)
+  let w = 0
+  for (let c = 0; c < kept.length; c++) {
+    offsets[c] = w
+    for (const i of kept[c]) {
+      const src = hit[i] * 3
+      // Project the point onto the plane so the cut lies on it.
+      const d = nx * positions[src] + ny * positions[src + 1] + nz * positions[src + 2] - d0
+      points[w * 3] = positions[src] - nx * d
+      points[w * 3 + 1] = positions[src + 1] - ny * d
+      points[w * 3 + 2] = positions[src + 2] - nz * d
+      w++
+    }
+  }
+  offsets[kept.length] = w
+  // Out of the material: the plane normal, the only side a cloud can name.
+  for (let i = 0; i < w; i++) {
+    normals[i * 3] = nx
+    normals[i * 3 + 1] = ny
+    normals[i * 3 + 2] = nz
+  }
+  return { points, offsets, normals }
 }

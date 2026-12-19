@@ -112,6 +112,7 @@ type Payload<K extends keyof MeshToolsOps> = MeshToolsOps[K]['payload']
 function subjectOf(ctx: WorkerContext): MeshGraph {
   const g = edited ?? ctx.scan()
   if (!g) throw new MessageError(msg('worker.noModel'))
+  if (g.triangleCount === 0) throw new MessageError(msg('mesh.worker.error.needMesh'))
   return g
 }
 

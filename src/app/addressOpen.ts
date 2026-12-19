@@ -9,7 +9,7 @@
 
 import { MessageError, msg, type Words } from '../i18n'
 import { PROJECT_EXTENSION } from '../core/project/manifest'
-import { extensionOf, isImageFile, isReferenceFile } from '../core/formats'
+import { extensionOf, isImageFile, isModelFile } from '../core/formats'
 
 export interface AddressOpen {
   /** Where the file is fetched from — absolute. */
@@ -56,7 +56,7 @@ export function openFromAddress(
     return { error: msg('files.address.notName', { name }) }
   }
   if (!filesBase) return { error: msg('files.address.noStore') }
-  const known = isReferenceFile(name) || isImageFile(name) || extensionOf(name) === PROJECT_EXTENSION
+  const known = isModelFile(name) || isImageFile(name) || extensionOf(name) === PROJECT_EXTENSION
   const key = known ? name : `${name}.${PROJECT_EXTENSION}`
   const url = new URL(key.split('/').map(encodeURIComponent).join('/'), filesBase.replace(/\/*$/, '/'))
   return { url: url.href, name: nameOf(url) }

@@ -10,9 +10,10 @@ import type { FitGuide } from './fit/guide'
 export type Vec3 = [number, number, number]
 
 /** Output of a file parser. STL produces a triangle soup (9 floats per
- *  triangle); PLY/OBJ are already indexed. */
+ *  triangle); PLY/OBJ are already indexed. A face-less PLY or an XYZ file
+ *  is a point cloud: positions, and optionally the file's own normals. */
 export interface ParsedMesh {
-  kind: 'soup' | 'indexed'
+  kind: 'soup' | 'indexed' | 'cloud'
   positions: Float32Array
   indices?: Uint32Array
   /** The file says its triangles face the way they are meant to (see
@@ -21,6 +22,9 @@ export interface ParsedMesh {
   /** The part's own colour at each vertex, three sRGB bytes per vertex —
    *  read off a textured OBJ's image (see parsers/objTexture). */
   colors?: Uint8Array
+  /** Per-vertex normals the file wrote, three floats each. Used for a
+   *  point cloud; a mesh's are worked out from its triangles. */
+  normals?: Float32Array
   /** What became of a texture the file names, when it names one. */
   texture?: TextureNote
 }
@@ -42,6 +46,12 @@ export interface MeshGraph {
   vertexCount: number
   triangleCount: number
   bboxDiag: number
+}
+
+/** A scan with no triangles: vertices, estimated or file normals, and a
+ *  neighbour graph in place of the mesh's edges. */
+export function isPointCloud(g: { triangleCount: number }): boolean {
+  return g.triangleCount === 0
 }
 
 /** 0 = use all points, otherwise the k in "discard residuals beyond k·sigma". */

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // PLY in all three encodings — ASCII, and binary of either byte order — read
-// for vertex positions, per-vertex colours and face lists; normals and the
-// other properties a scanner writes are stepped over. One header comment is
+// for vertex positions, per-vertex colours, per-vertex normals and face
+// lists; the other properties a scanner writes are stepped over. A file
+// with vertices and no faces is a point cloud. One header comment is
 // honoured besides: a file that says its winding is settled
 // (PLY_KEEP_WINDING) keeps it as written instead of having it guessed again.
 
@@ -58,6 +59,33 @@ function colorProps(el: PlyElement): [number, number, number] | null {
 function channel(v: number, type: string): number {
   const byte = type.startsWith('float') || type === 'double' ? v * 255 : v
   return Math.max(0, Math.min(255, Math.round(byte)))
+}
+
+/** Where nx ny nz sit, under the names scanners write them. */
+function normalProps(el: PlyElement): [number, number, number] | null {
+  const find = (name: string) => el.props.findIndex((p) => !p.list && p.name === name)
+  const x = find('nx')
+  const y = find('ny')
+  const z = find('nz')
+  return x < 0 || y < 0 || z < 0 ? null : [x, y, z]
+}
+
+/** File normals kept when they say something: a zero normal is a missing
+ *  one, and a cloud of them is left for the graph to estimate. */
+function withNormals(mesh: ParsedMesh, normals: Float32Array | null): ParsedMesh {
+  if (!normals) return mesh
+  for (let i = 0; i < normals.length; i += 3) {
+    if (normals[i] !== 0 || normals[i + 1] !== 0 || normals[i + 2] !== 0) {
+      mesh.normals = normals
+      break
+    }
+  }
+  return mesh
+}
+
+/** A PLY of vertices and no faces, as a point cloud. */
+function asCloud(mesh: ParsedMesh, normals: Float32Array | null): ParsedMesh {
+  return withNormals(withColors({ kind: 'cloud', positions: mesh.positions, ...(mesh.colors ? { colors: mesh.colors } : {}) }, mesh.colors ?? null), normals)
 }
 
 /** Puts the colours on the mesh when they say something: as for 3MF, a
@@ -160,16 +188,17 @@ export function parsePLY(buffer: ArrayBuffer, onProgress?: (text: Said) => void)
   const vertexEl = elements.find((e) => e.name === 'vertex')
   const faceEl = elements.find((e) => e.name === 'face')
   if (!vertexEl) throw new MessageError(msg('parse.ply.noVertexElement'))
-  if (!faceEl || faceEl.count === 0) {
-    throw new MessageError(msg('parse.ply.noFaces'))
-  }
+  if (vertexEl.count === 0) throw new MessageError(msg('parse.ply.noVertices'))
 
   const little = format === 'binary_little_endian'
   if (format !== 'ascii' && !little && format !== 'binary_big_endian') throw new MessageError(msg('parse.ply.format', { format: String(format) }))
-  const mesh = format === 'ascii'
+  const parsed = format === 'ascii'
     ? parseAsciiBody(bytes, bodyStart, elements, onProgress)
     : parseBinaryBody(buffer, bodyStart, elements, little, onProgress)
-  if (keepWinding) mesh.keepWinding = true
+  const mesh = !faceEl || faceEl.count === 0 || !parsed.mesh.indices || parsed.mesh.indices.length === 0
+    ? asCloud(parsed.mesh, parsed.normals)
+    : withNormals(parsed.mesh, parsed.normals)
+  if (keepWinding && mesh.kind !== 'cloud') mesh.keepWinding = true
   return mesh
 }
 
@@ -189,11 +218,12 @@ function parseBinaryBody(
   elements: PlyElement[],
   little: boolean,
   onProgress?: (text: Said) => void,
-): ParsedMesh {
+): { mesh: ParsedMesh; normals: Float32Array | null } {
   const dv = new DataView(buffer)
   let off = bodyStart
   let positions: Float32Array | null = null
   let colors: Uint8Array | null = null
+  let normals: Float32Array | null = null
   let indices = new Uint32Array(0)
 
   for (const el of elements) {
@@ -207,6 +237,8 @@ function parseBinaryBody(
       positions = new Float32Array(el.count * 3)
       const rgb = colorProps(el)
       if (rgb) colors = new Uint8Array(el.count * 3)
+      const nrm = normalProps(el)
+      if (nrm) normals = new Float32Array(el.count * 3)
       if (!hasList) {
         // Fixed stride fast path.
         let stride = 0
@@ -224,6 +256,11 @@ function parseBinaryBody(
             for (let c = 0; c < 3; c++) {
               const type = el.props[rgb[c]].type
               colors![i * 3 + c] = channel(readScalar(dv, base + offsets[rgb[c]], type, little), type)
+            }
+          }
+          if (nrm) {
+            for (let c = 0; c < 3; c++) {
+              normals![i * 3 + c] = readScalar(dv, base + offsets[nrm[c]], el.props[nrm[c]].type, little)
             }
           }
           if (onProgress && (i & 0xfffff) === 0 && i > 0) {
@@ -244,6 +281,7 @@ function parseBinaryBody(
               else if (p === yi) positions[i * 3 + 1] = v
               else if (p === zi) positions[i * 3 + 2] = v
               else if (rgb && rgb.includes(p)) colors![i * 3 + rgb.indexOf(p)] = channel(v, prop.type)
+              else if (nrm && nrm.includes(p)) normals![i * 3 + nrm.indexOf(p)] = v
               off += TYPE_SIZE[prop.type]
             }
           }
@@ -312,7 +350,7 @@ function parseBinaryBody(
   }
 
   if (!positions) throw new MessageError(msg('parse.ply.noVertices'))
-  return withColors({ kind: 'indexed', positions, indices }, colors)
+  return { mesh: withColors({ kind: 'indexed', positions, indices }, colors), normals }
 }
 
 function parseAsciiBody(
@@ -320,7 +358,7 @@ function parseAsciiBody(
   bodyStart: number,
   elements: PlyElement[],
   onProgress?: (text: Said) => void,
-): ParsedMesh {
+): { mesh: ParsedMesh; normals: Float32Array | null } {
   onProgress?.(msg('parse.progress.ply'))
   // A word at a time, as a large file is too long to hold as text.
   const words = new Words(bytes.subarray(bodyStart), (done) => onProgress?.(msg('parse.progress.ply.percent', { percent: Math.round(done * 100) })))
@@ -341,6 +379,7 @@ function parseAsciiBody(
   }
   let positions: Float32Array | null = null
   let colors: Uint8Array | null = null
+  let normals: Float32Array | null = null
   const indices = gatherIndices()
 
   for (const el of elements) {
@@ -355,6 +394,8 @@ function parseAsciiBody(
       positions = new Float32Array(el.count * 3)
       const rgb = colorProps(el)
       if (rgb) colors = new Uint8Array(el.count * 3)
+      const nrm = normalProps(el)
+      if (nrm) normals = new Float32Array(el.count * 3)
       for (let i = 0; i < el.count; i++) {
         for (let p = 0; p < el.props.length; p++) {
           const prop = el.props[p]
@@ -366,6 +407,7 @@ function parseAsciiBody(
             else if (p === yi) positions[i * 3 + 1] = v
             else if (p === zi) positions[i * 3 + 2] = v
             else if (rgb && rgb.includes(p)) colors![i * 3 + rgb.indexOf(p)] = channel(v, prop.type)
+            else if (nrm && nrm.includes(p)) normals![i * 3 + nrm.indexOf(p)] = v
           }
         }
       }
@@ -404,5 +446,5 @@ function parseAsciiBody(
   }
 
   if (!positions) throw new MessageError(msg('parse.ply.noVertices'))
-  return withColors({ kind: 'indexed', positions, indices: indices.take() }, colors)
+  return { mesh: withColors({ kind: 'indexed', positions, indices: indices.take() }, colors), normals }
 }

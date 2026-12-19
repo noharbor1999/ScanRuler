@@ -18,6 +18,7 @@ export default {
   'mesh.panel.model.info.tools': '<b>Inseln entfernen</b>, <b>Markierte löschen</b>, <b>Normalen umkehren</b>, <b>Schneiden</b>, <b>Spiegeln</b>, <b>Strecken</b>, <b>Magisch verlängern</b>, <b>Löcher füllen</b>, <b>Glätten</b>, <b>Verdichten</b>, <b>Versatz</b>, <b>Boolesche Operation</b>, <b>Aushöhlen</b> und <b>Skalieren</b> bearbeiten eine Kopie des Scans, die hier an seiner Stelle gezeigt wird; jeder andere Arbeitsbereich misst weiter den Scan, wie er war, bis <b>Für Analyse verwenden</b> die Kopie übernimmt. <b>Netz reduzieren</b> macht ein leichtes Netz daneben — aus der Kopie, wenn es eine gibt —, das <b>Übernehmen</b> zur bearbeiteten Kopie macht, <b>Schrumpfhülle</b> auf dieselbe Weise eine geschlossene Hülle darum und <b>Auf Scan zuschneiden</b> ein Teilstück, das auf seinen Bruch passt.',
   'mesh.panel.model.none': 'Kein Netz geladen',
   'mesh.panel.model.triangles': { one: '{n} Dreieck', other: '{n} Dreiecke' },
+  'mesh.panel.model.points': { one: '{n} Punkt', other: '{n} Punkte' },
   'mesh.panel.model.triangles.edited': { one: '{n} Dreieck · bearbeitet', other: '{n} Dreiecke · bearbeitet' },
 
   'mesh.panel.tools': 'Werkzeuge',

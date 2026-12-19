@@ -2059,7 +2059,7 @@ function Workbench() {
             <div className="drop-overlay">
               {onFlat
                 ? t('flat.app.drop')
-                : t('start.dropOverlay', { formats: onDeviation ? 'STL / PLY / OBJ / 3MF / GLB / STEP' : 'STL / PLY / OBJ / 3MF / GLB' })}
+                : t('start.dropOverlay', { formats: onDeviation ? 'STL / PLY / OBJ / XYZ / 3MF / GLB / STEP' : 'STL / PLY / OBJ / XYZ / 3MF / GLB' })}
             </div>
           )}
         </div>

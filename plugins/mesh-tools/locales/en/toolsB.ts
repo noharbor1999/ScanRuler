@@ -487,4 +487,5 @@ export default {
   'mesh.worker.error.noMark.delete': 'Nothing is marked — mark the surface to delete on the part first.',
   'mesh.worker.error.allMarked': 'The whole scan is marked — nothing would be left.',
   'mesh.worker.error.noTriangle.flip': 'No triangle has all three corners marked — mark the surface to flip on the part first.',
+  'mesh.worker.error.needMesh': 'Mesh Tools works on a triangle mesh — this scan is a point cloud, with points and no faces.',
 } as const

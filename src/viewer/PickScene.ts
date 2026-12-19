@@ -14,6 +14,7 @@ import { sparingRays } from './bvh'
 import { paintUniform, patchPaintTint, setPaintUniform } from './paintTint'
 import type { MarkingChannel } from './SceneManager'
 import { applyFinish, setSurfaceColor, type ViewTheme } from './viewThemes'
+import { armCloudRaycast, cloudPointSize, makeCloudMaterial } from './pointCloudView'
 
 /** A point picked on the scan while setting up an alignment. */
 export interface PickMarker {
@@ -45,8 +46,8 @@ export interface PickMarker {
  */
 export class PickScene {
   private viewport: OrthoViewport
-  private material: THREE.MeshStandardMaterial
-  private mesh: THREE.Mesh
+  private material: THREE.MeshStandardMaterial | THREE.ShaderMaterial
+  private mesh: THREE.Mesh | THREE.Points
   private markerGroup = new THREE.Group()
   private markerGeometry: THREE.SphereGeometry
   private markerCleanup: (() => void)[] = []
@@ -106,17 +107,28 @@ export class PickScene {
     // to look like the same kind of object, so the eye is comparing shapes and
     // not a coloured map against a plain reference. Bare-surface colour for
     // both, because that is what an unmeasured part looks like in this scheme.
-    this.material = new THREE.MeshStandardMaterial({
-      side: THREE.DoubleSide,
-      vertexColors: false,
-    })
-    setSurfaceColor(this.material.color, theme)
-    applyFinish(this.material, theme)
-    // The marking is the one thing that does colour this surface, and it
-    // arrives through the mask rather than the vertex colours — see
-    // paintTint.ts.
-    if (channel) patchPaintTint(this.material, this.uPaintColor)
-    this.mesh = new THREE.Mesh(geometry, this.material)
+    const cloud = !geometry.getIndex() || geometry.getIndex()!.count === 0
+    if (cloud) {
+      if (!geometry.boundingBox) geometry.computeBoundingBox()
+      const radius = Math.max(geometry.boundingBox!.min.distanceTo(geometry.boundingBox!.max) / 2, 1e-4)
+      const count = geometry.getAttribute('position').count
+      this.material = makeCloudMaterial(theme, cloudPointSize(radius, count), this.uPaintColor.value)
+      const points = new THREE.Points(geometry, this.material)
+      armCloudRaycast(points, () => Math.max(cloudPointSize(radius, count) * 2, radius * 0.02))
+      this.mesh = points
+    } else {
+      this.material = new THREE.MeshStandardMaterial({
+        side: THREE.DoubleSide,
+        vertexColors: false,
+      })
+      setSurfaceColor(this.material.color, theme)
+      applyFinish(this.material, theme)
+      // The marking is the one thing that does colour this surface, and it
+      // arrives through the mask rather than the vertex colours — see
+      // paintTint.ts.
+      if (channel) patchPaintTint(this.material, this.uPaintColor)
+      this.mesh = new THREE.Mesh(geometry, this.material)
+    }
     this.viewport.scene.add(this.mesh)
 
     if (!geometry.boundingBox) geometry.computeBoundingBox()
@@ -196,8 +208,10 @@ export class PickScene {
    *  model in the main viewport, so the two must not look different either. */
   setViewTheme(theme: ViewTheme): void {
     this.viewport.setTheme(theme)
-    setSurfaceColor(this.material.color, theme)
-    applyFinish(this.material, theme)
+    if (this.material instanceof THREE.MeshStandardMaterial) {
+      setSurfaceColor(this.material.color, theme)
+      applyFinish(this.material, theme)
+    }
     this.marking?.setTheme(theme)
     this.viewport.invalidate()
   }

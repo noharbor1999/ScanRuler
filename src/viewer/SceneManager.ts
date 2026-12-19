@@ -73,6 +73,7 @@ import { VolumeLayer } from './volumeLayer'
 import { ExtremeWindow, type WindowExtreme } from './extremeWindow'
 import { clusterIndices, MotionLatch, SlowMotion } from './lod'
 import type { VolumeDeviation } from '../core/deviation/volume'
+import { armCloudRaycast, cloudPointSize, forgetCloudGrid, isCloudObject, makeCloudMaterial } from './pointCloudView'
 
 declare module 'three' {
   interface BufferGeometry {
@@ -312,7 +313,7 @@ export class SceneManager {
    *  Held apart so either can be lifted without disturbing the other. */
   private alignMatrix = new THREE.Matrix4()
   private previewMatrix = new THREE.Matrix4()
-  private mesh: THREE.Mesh | null = null
+  private mesh: THREE.Mesh | THREE.Points | null = null
   private colorAttr: THREE.BufferAttribute | null = null
   /** Which vertices wear a tint of their own, one byte per vertex beside the
    *  colours: thresholded in the scan's shader so a region's border falls on
@@ -528,6 +529,11 @@ export class SceneManager {
   private dragClaims = new Set<'paint' | 'handle' | 'gizmo' | 'layer'>()
 
   onPick: ((hit: PickHit) => void) | null = null
+  /** While set, a click reports a point on the scan or on another cloud
+   *  instead of starting a fit — pairing two clouds for a merge. */
+  pairPicking = false
+  onCloudPair: ((hit: { on: 'scan' | 'part'; point: Vec3; partId?: number }) => void) | null = null
+  private extraClouds = new THREE.Group()
   /** A pin window let go of (see setPinWindowEnabled): the vertices of each
    *  map on the stage that it encloses and that can be seen — the scan's by
    *  its own vertices, the map on the reference's by its finer mesh's — and
@@ -657,6 +663,7 @@ export class SceneManager {
 
     this.partGroup.matrixAutoUpdate = false
     this.scene.add(this.partGroup)
+    this.partGroup.add(this.extraClouds)
     this.scene.add(this.volumeLayer.group)
 
     this.marking = new SurfaceMarking({
@@ -799,7 +806,7 @@ export class SceneManager {
     if (this.regions.setBaseColor(theme.surface)) this.surfaceRepainted()
     // The layout waiting out of sight is flagged when it comes back.
     this.other?.regions.setBaseColor(theme.surface)
-    if (this.mesh) applyFinish(this.mesh.material as THREE.MeshStandardMaterial, theme)
+    if (this.mesh instanceof THREE.Mesh) applyFinish(this.mesh.material as THREE.MeshStandardMaterial, theme)
     // The caps wear the finish of the scheme, and a tool's the surface colour.
     this.updateCaps()
     if (this.nominalMesh) {
@@ -905,8 +912,52 @@ export class SceneManager {
     for (const click of this.clickSteps()) if (click(x, y, ctrlKey)) return
     // Nothing selectable was there: the scan, or empty space.
     if (!ctrlKey) for (const layer of this.layers) layer.clickedAway?.(x, y)
+    if (this.pairPicking) {
+      this.setPickRay(x, y)
+      const scan = this.pick(x, y)
+      const part = this.pickExtra()
+      const scanD = scan ? this.pickDistance : Infinity
+      if (part && part.distance < scanD) this.onCloudPair?.({ on: 'part', point: part.point, partId: part.id })
+      else if (scan) this.onCloudPair?.({ on: 'scan', point: scan.point })
+      return
+    }
     const hit = this.pickShown(x, y)
     if (hit) this.onPick?.({ ...hit, ctrlKey })
+  }
+
+  /** Other point clouds drawn with the scan, in the scan's own frame. */
+  setExtraClouds(parts: { id: number; positions: Float32Array; normals: Float32Array }[]): void {
+    for (const child of [...this.extraClouds.children]) {
+      const pts = child as THREE.Points
+      forgetCloudGrid(pts.geometry as THREE.BufferGeometry)
+      pts.geometry.dispose()
+      ;(pts.material as THREE.Material).dispose()
+      this.extraClouds.remove(pts)
+    }
+    const radius = Math.max(this.modelRadius, 1)
+    for (const part of parts) {
+      const geometry = new THREE.BufferGeometry()
+      geometry.setAttribute('position', new THREE.BufferAttribute(part.positions, 3))
+      geometry.setAttribute('normal', new THREE.BufferAttribute(part.normals, 3))
+      geometry.computeBoundingBox()
+      geometry.computeBoundingSphere()
+      const size = cloudPointSize(radius, part.positions.length / 3)
+      const material = new THREE.PointsMaterial({ color: 0xe08a3c, size, sizeAttenuation: true })
+      const points = new THREE.Points(geometry, material)
+      points.userData.partId = part.id
+      armCloudRaycast(points, () => Math.max(size * 2, radius * 0.02))
+      this.extraClouds.add(points)
+    }
+    this.invalidate()
+  }
+
+  private pickExtra(): { id: number; point: Vec3; distance: number } | null {
+    const hits = this.raycaster.intersectObjects(this.extraClouds.children, false)
+    const hit = hits[0]
+    if (!hit) return null
+    this.partGroup.updateWorldMatrix(true, false)
+    const local = this.partGroup.worldToLocal(hit.point.clone())
+    return { id: hit.object.userData.partId as number, point: [local.x, local.y, local.z], distance: hit.distance }
   }
 
   /** What lights under the cursor, in order: the layers' and the viewport's
@@ -1100,6 +1151,7 @@ export class SceneManager {
     copyOf: Uint32Array = new Uint32Array(0),
     surface: Uint8Array | null = null,
   ): { commit(): void; dispose(): void } {
+    if (indices.length === 0) return this.prepareCloud(positions, normals, surface)
     const geometry = new THREE.BufferGeometry()
     const { colors, paint, tint } = this.layOutScan(
       geometry,
@@ -1160,6 +1212,49 @@ export class SceneManager {
       // needs the tree.
       if (offThread) this.treeFrom(offThread, geometry)
       this.primeClosedShells('scan', geometry)
+      this.warmPrograms()
+    })
+  }
+
+  /** A raw point cloud on the stage: points lit by their normals, picked
+   *  as the nearest point to the ray. */
+  private prepareCloud(
+    positions: Float32Array,
+    normals: Float32Array,
+    surface: Uint8Array | null,
+  ): { commit(): void; dispose(): void } {
+    const geometry = new THREE.BufferGeometry()
+    const { colors, paint, tint } = this.layOutScan(
+      geometry,
+      positions,
+      new Uint32Array(0),
+      normals,
+      undefined,
+      new Uint32Array(0),
+      null,
+      false,
+      surface,
+    )
+    geometry.setIndex(null)
+    const axis = principalAxis(positions)
+    const radius = Math.max(geometry.boundingBox!.min.distanceTo(geometry.boundingBox!.max) / 2, 1e-4)
+    const material = makeCloudMaterial(this.theme, cloudPointSize(radius, positions.length / 3), this.uPaintColor.value)
+    const points = new THREE.Points(geometry, material)
+    armCloudRaycast(points, () => Math.max(cloudPointSize(this.modelRadius, this.scanVertices) * 2, this.modelRadius * 0.01))
+    return preparedHandle(geometry, material, 'scan', () => {
+      this.disposeMesh()
+      this.setPreview(null)
+      this.mesh = points
+      this.adoptScanLayout(geometry, new Uint32Array(0))
+      this.partGroup.add(this.mesh)
+      this.applySlice()
+      this.previewMatrix.identity()
+      this.setAlignment(null)
+      this.regions.attach(colors, paint, tint, this.scanVertices, new Uint32Array(0))
+      this.modelRadius = radius
+      this.scanAxis = axis
+      this.syncStage()
+      this.frameCamera(geometry.boundingBox!, this.scanAxis)
       this.warmPrograms()
     })
   }
@@ -1338,7 +1433,7 @@ export class SceneManager {
     // disposed: it goes, and the next play lays a new one.
     if (this.deflection?.geometry === geometry) this.layOutDeflection()
     else geometry.deleteAttribute('deflect')
-    geometry.computeBoundsTree()
+    if (geometry.getIndex()) geometry.computeBoundsTree()
     // The tree is here at once: strokes held for the one that was on its way
     // are laid on it now rather than at the next dab.
     this.marking.treeLanded()
@@ -1407,7 +1502,7 @@ export class SceneManager {
   setScanSeeThrough(on: boolean): void {
     if (this.scanSeeThrough === on) return
     this.scanSeeThrough = on
-    if (this.mesh) {
+    if (this.mesh instanceof THREE.Mesh) {
       setSurfaceOpacity(this.mesh.material as THREE.MeshStandardMaterial, this.scanOpacity())
     }
     for (const layer of this.layers) layer.opacityChanged?.(this.scanOpacity())
@@ -1459,7 +1554,7 @@ export class SceneManager {
   setScanGhost(on: boolean): void {
     if (this.scanGhost === on) return
     this.scanGhost = on
-    if (this.mesh) setSurfaceOpacity(this.mesh.material as THREE.MeshStandardMaterial, this.scanOpacity())
+    if (this.mesh instanceof THREE.Mesh) setSurfaceOpacity(this.mesh.material as THREE.MeshStandardMaterial, this.scanOpacity())
     for (const layer of this.layers) layer.opacityChanged?.(this.scanOpacity())
     this.updateCaps()
     this.invalidate()
@@ -1773,7 +1868,7 @@ export class SceneManager {
     this.slicePlanes = planes
     this.sectioned = sectioned
     // Dressed only when that changes: the plane itself moves in place.
-    const dress = (mesh: THREE.Mesh | null, by: THREE.Plane[] | null) => {
+    const dress = (mesh: THREE.Mesh | THREE.Points | null, by: THREE.Plane[] | null) => {
       if (!mesh) return
       const material = mesh.material as THREE.Material
       if (material.clippingPlanes === by) return
@@ -1851,7 +1946,7 @@ export class SceneManager {
       if (closed.count === 0) return null
       return { mesh, slot, color: cutColor(slot), flat: true, closed }
     }
-    this.scanCap = this.keepCap(this.scanCap, want(this.mesh, CAP_SLOT.scan, this.scanOpacity() === 1))
+    this.scanCap = this.keepCap(this.scanCap, want(this.mesh instanceof THREE.Mesh ? this.mesh : null, CAP_SLOT.scan, this.scanOpacity() === 1))
     this.referenceCap = this.keepCap(
       this.referenceCap,
       want(this.nominalMesh, CAP_SLOT.reference, this.sectioned && this.nominalOpacity() === 1),
@@ -1961,7 +2056,7 @@ export class SceneManager {
    *  program; a cap is three meshes, warmed one by one. */
   private warmJobs(): WarmJob[] {
     const jobs: WarmJob[] = []
-    const scan = this.mesh
+    const scan = this.mesh instanceof THREE.Mesh ? this.mesh : null
     const nominal = this.nominalMesh
     /** A part's own material, cut or whole, solid or see-through. */
     const part = (name: string, mesh: THREE.Mesh | null, cut: boolean, seeThrough: boolean) => {
@@ -2272,6 +2367,7 @@ export class SceneManager {
     const hits = this.raycaster.intersectObject(this.mesh, false)
     const hit = hits[0]
     if (!hit || hit.faceIndex === undefined || hit.faceIndex === null) return null
+    if (isCloudObject(this.mesh)) return this.pickCloudHit(hit, clientX, clientY)
     this.pickDistance = hit.distance
     const index = (this.mesh.geometry as THREE.BufferGeometry).getIndex()!
     const f = hit.faceIndex * 3
@@ -2313,6 +2409,29 @@ export class SceneManager {
       vertices,
       weights,
       faceIndex: hit.faceIndex,
+      point: [local.x, local.y, local.z],
+      normal: [n.x, n.y, n.z],
+      clientX,
+      clientY,
+      ctrlKey: false,
+    }
+  }
+
+  /** A click on a point cloud: the nearest point, named three times so a
+   *  fit's seeds stay a triple the way a triangle's corners are. */
+  private pickCloudHit(hit: THREE.Intersection, clientX: number, clientY: number): PickHit {
+    this.pickDistance = hit.distance
+    const v = hit.index ?? hit.faceIndex ?? 0
+    this.partGroup.updateWorldMatrix(true, false)
+    const local = this.partGroup.worldToLocal(this.scratchD.copy(hit.point))
+    const normalAttr = (this.mesh!.geometry as THREE.BufferGeometry).getAttribute('normal') as THREE.BufferAttribute
+    const n = this.scratchA.fromBufferAttribute(normalAttr, v)
+    if (n.lengthSq() < 1e-12) n.set(0, 0, 1)
+    n.normalize()
+    return {
+      vertices: [v, v, v],
+      weights: [1, 0, 0],
+      faceIndex: v,
       point: [local.x, local.y, local.z],
       normal: [n.x, n.y, n.z],
       clientX,
@@ -2389,7 +2508,7 @@ export class SceneManager {
     }
     if (this.mesh?.visible) {
       this.partGroup.updateWorldMatrix(true, false)
-      take(this.mesh, false, this.graphVertex)
+      if (this.mesh instanceof THREE.Mesh) take(this.mesh, false, this.graphVertex)
     }
     if (this.referenceMapMesh?.visible) take(this.referenceMapMesh, true, (v) => v)
     this.onPinWindow?.(extreme, found)
@@ -2546,13 +2665,15 @@ export class SceneManager {
       // On the scan the element is the owner of the nearest triangle corner.
       // Bare scan ends the search: it occludes whatever is behind it.
       if (hit.faceIndex === undefined || hit.faceIndex === null || !this.regions.ready) return null
-      const index = (this.mesh.geometry as THREE.BufferGeometry).getIndex()!
-      const f = hit.faceIndex * 3
-      const vertices: [number, number, number] = [
-        this.graphVertex(index.getX(f)),
-        this.graphVertex(index.getX(f + 1)),
-        this.graphVertex(index.getX(f + 2)),
-      ]
+      const index = (this.mesh.geometry as THREE.BufferGeometry).getIndex()
+      const v = hit.index ?? hit.faceIndex
+      const vertices: [number, number, number] = index
+        ? [
+            this.graphVertex(index.getX(hit.faceIndex * 3)),
+            this.graphVertex(index.getX(hit.faceIndex * 3 + 1)),
+            this.graphVertex(index.getX(hit.faceIndex * 3 + 2)),
+          ]
+        : [v, v, v]
       this.partGroup.updateWorldMatrix(true, false)
       const weights = this.barycentric(
         vertices,
@@ -2810,7 +2931,16 @@ export class SceneManager {
     if (!this.mesh) return null
     const g = this.mesh.geometry as THREE.BufferGeometry
     const index = g.getIndex()
-    if (!index) return null
+    if (!index) {
+      const pos = (g.getAttribute('position') as THREE.BufferAttribute).array as Float32Array
+      const nrm = (g.getAttribute('normal') as THREE.BufferAttribute).array as Float32Array
+      const n = this.scanVertices * 3
+      return {
+        positions: pos.length === n ? pos : pos.subarray(0, n),
+        indices: new Uint32Array(0),
+        normals: nrm.length === n ? nrm : nrm.subarray(0, n),
+      }
+    }
     const pos = (g.getAttribute('position') as THREE.BufferAttribute).array as Float32Array
     const held = this.welded.get(g)
     if (held && held.from === pos) return held
@@ -2987,7 +3117,12 @@ export class SceneManager {
     positions.needsUpdate = true
     normals.needsUpdate = true
     // Also renews the bounding box and sphere.
-    refitAfterRigid(geometry)
+    if (geometry.getIndex()) refitAfterRigid(geometry)
+    else {
+      geometry.computeBoundingBox()
+      geometry.computeBoundingSphere()
+      forgetCloudGrid(geometry)
+    }
     // The edited copy — or the scan, while the copy is shown — is in the same
     // frame, and moves with it.
     if (this.other) {
@@ -3387,6 +3522,19 @@ export class SceneManager {
     surface: Uint8Array | null = null,
   ): void {
     if (!this.mesh) return
+    const wantPoints = indices.length === 0
+    if (wantPoints !== isCloudObject(this.mesh)) {
+      // A cloud becoming a mesh, or the other way: a new object, the camera
+      // and the alignment left where they are.
+      const prepared = this.prepareMesh(positions, indices, normals, wireSlots, copyOf, surface)
+      const align = this.alignMatrix.clone()
+      const preview = this.previewMatrix.clone()
+      prepared.commit()
+      this.alignMatrix.copy(align)
+      this.previewMatrix.copy(preview)
+      this.updatePartMatrix()
+      return
+    }
     // A copy of the scan that went is not a copy of this one.
     this.setEditedMesh(null)
     const geometry = this.mesh.geometry as THREE.BufferGeometry
@@ -3402,7 +3550,14 @@ export class SceneManager {
     geometry.dispose()
     const { colors, paint, tint } = this.layOutScan(geometry, positions, indices, normals, wireSlots, copyOf, null, true, surface)
     this.regions.attach(colors, paint, tint, this.scanVertices, copyOf)
-    geometry.computeBoundsTree()
+    if (indices.length === 0) {
+      geometry.setIndex(null)
+      forgetCloudGrid(geometry)
+      const material = this.mesh.material as THREE.ShaderMaterial
+      if (material.uniforms?.uSize) material.uniforms.uSize.value = cloudPointSize(this.modelRadius, positions.length / 3)
+    } else if (this.mesh instanceof THREE.Mesh) {
+      geometry.computeBoundsTree()
+    }
     this.modelRadius = Math.max(geometry.boundingBox!.min.distanceTo(geometry.boundingBox!.max) / 2, 1e-4)
     this.scanAxis = principalAxis(positions)
     this.syncStage()
@@ -3665,7 +3820,7 @@ export class SceneManager {
     // Only once the full scan has been seen to turn slowly: on a machine
     // that keeps up, the swap is a distraction for nothing.
     const slow = this.mesh !== null && this.lodSlow.note(now, this.lodLatch.changed)
-    const want = moving && slow && this.mesh ? this.lodProxyFor(this.mesh) : null
+    const want = moving && slow && this.mesh instanceof THREE.Mesh ? this.lodProxyFor(this.mesh) : null
     // `?? null`: with no proxy shown and none wanted, undefined against null
     // would count as a change and invalidate every frame.
     if (want === (this.lodShown?.proxy ?? null)) return
@@ -3748,6 +3903,7 @@ export class SceneManager {
     this.scanCap = this.keepCap(this.scanCap, null)
     const geometry = this.mesh.geometry as THREE.BufferGeometry
     forgetTree(geometry)
+    forgetCloudGrid(geometry)
     geometry.disposeBoundsTree?.()
     geometry.dispose()
     ;(this.mesh.material as THREE.Material).dispose()

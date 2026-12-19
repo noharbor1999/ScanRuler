@@ -204,7 +204,7 @@ export interface OverlaysContext {
   raycaster: THREE.Raycaster
   /** What can stand between the camera and a pin: the scan, while it is
    *  shown. Null puts every pin in view. */
-  occluder(): THREE.Mesh | null
+  occluder(): THREE.Object3D | null
 }
 
 /** A pinned reading on the part: its dot, its chip, and where it is in the

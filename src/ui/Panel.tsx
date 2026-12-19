@@ -32,6 +32,7 @@ import { ElementRow } from './ElementRow'
 import { OriginGroup } from './OriginGroup'
 import { Icon, type IconName } from './icons'
 import { InfoDot } from './InfoDot'
+import { CloudTools } from './CloudTools'
 import { ModelSlot } from './ModelSlot'
 import { SectionEditor } from './SectionEditor'
 import { CombControls } from './CombControls'
@@ -149,6 +150,7 @@ export function Panel({
     return t('panel.elements.linked', { name: el.name, what: describeConstruction(el.source.method, names, el.source.params, units) })
   }
   const triangleCount = useStore((s) => s.triangleCount)
+  const vertexCount = useStore((s) => s.vertexCount)
   const elements = useStore((s) => s.elements)
   const draft = useStore((s) => s.draft)
   const discarded = useStore((s) => s.discarded)
@@ -230,10 +232,13 @@ export function Panel({
         <ModelSlotBlock
           fileName={fileName}
           triangleCount={triangleCount}
+          vertexCount={vertexCount}
           busy={busy}
           onOpenScan={onOpenScan}
         />
       </div>
+
+      <CloudTools />
 
       <AlignmentSection
         onAutoAlign={onAutoAlign}
@@ -527,11 +532,13 @@ export function Panel({
 function ModelSlotBlock({
   fileName,
   triangleCount,
+  vertexCount,
   busy,
   onOpenScan,
 }: {
   fileName: string | null
   triangleCount: number
+  vertexCount: number
   busy: boolean
   onOpenScan: (file: File) => void
 }) {
@@ -541,7 +548,7 @@ function ModelSlotBlock({
       <ModelSlot
         role="Scan"
         name={fileName}
-        detail={t('count.triangles', { n: triangleCount })}
+        detail={triangleCount === 0 ? t('count.points', { n: vertexCount }) : t('count.triangles', { n: triangleCount })}
         dotColor="#8b9099"
         busy={busy}
         onOpen={onOpenScan}

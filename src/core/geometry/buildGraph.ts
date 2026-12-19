@@ -2,7 +2,9 @@
 // What a parsed file becomes before anything is measured on it, scan and
 // reference alike: one indexed mesh, welded and rid of degenerate triangles,
 // with vertex adjacency for region growing, and normals turned the right way
-// out where that can be told. A broken file is refused here with a message,
+// out where that can be told. A point cloud takes the same graph with no
+// triangles: neighbours in place of edges, normals from the file or from
+// the local surface. A broken file is refused here with a message,
 // rather than read past the end of a buffer further on.
 
 import { msg, type Words } from '../../i18n'
@@ -11,8 +13,10 @@ import { weldTriangleSoup, filterDegenerateTriangles } from './weld'
 import { buildAdjacency } from './adjacency'
 import { computeVertexNormals, orientNormalsOutward } from './normals'
 import { extentOf } from './bounds'
+import { cloudAdjacency, cloudNormals } from './pointCloud'
 
 export function buildMeshGraph(parsed: ParsedMesh, onProgress?: (text: Words) => void): MeshGraph {
+  if (parsed.kind === 'cloud') return buildCloudGraph(parsed, onProgress)
   if (parsed.positions.length === 0 || parsed.positions.length % 3 !== 0 ||
       (parsed.kind === 'soup' && parsed.positions.length % 9 !== 0)) {
     throw new Error('The file contains incomplete vertex or triangle coordinates.')
@@ -64,6 +68,35 @@ export function buildMeshGraph(parsed: ParsedMesh, onProgress?: (text: Words) =>
     adjList: list,
     vertexCount,
     triangleCount: indices.length / 3,
+    bboxDiag,
+  }
+}
+
+/** A point cloud as a graph: every vertex kept, neighbours found on a
+ *  grid, normals from the file or from the local surface. */
+function buildCloudGraph(parsed: ParsedMesh, onProgress?: (text: Words) => void): MeshGraph {
+  if (parsed.positions.length < 9 || parsed.positions.length % 3 !== 0) {
+    throw new Error('The file contains incomplete vertex coordinates.')
+  }
+  for (const coordinate of parsed.positions) {
+    if (!Number.isFinite(coordinate)) throw new Error('The file contains non-finite vertex coordinates.')
+  }
+  const positions = parsed.positions
+  const vertexCount = positions.length / 3
+  onProgress?.(msg('parse.progress.cloud.neighbours', { percent: 0 }))
+  const { offsets, list } = cloudAdjacency(positions, vertexCount, undefined, onProgress)
+  onProgress?.(msg('parse.progress.normals'))
+  const normals = cloudNormals(positions, vertexCount, offsets, list, parsed.normals)
+  const { min: [minX, minY, minZ], max: [maxX, maxY, maxZ] } = extentOf(positions)
+  const bboxDiag = Math.sqrt((maxX - minX) ** 2 + (maxY - minY) ** 2 + (maxZ - minZ) ** 2)
+  return {
+    positions,
+    indices: new Uint32Array(0),
+    normals,
+    adjOffsets: offsets,
+    adjList: list,
+    vertexCount,
+    triangleCount: 0,
     bboxDiag,
   }
 }

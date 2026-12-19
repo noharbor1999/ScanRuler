@@ -145,6 +145,7 @@ export function MeshPanel({
 }) {
   const scanName = useStore((s) => s.fileName)
   const scanTriangles = useStore((s) => s.triangleCount)
+  const scanVertices = useStore((s) => s.vertexCount)
   const scanBusy = useStore((s) => s.busy)
   const tool = useMeshTools((s) => s.tool)
   const setTool = useMeshTools((s) => s.setTool)
@@ -168,7 +169,7 @@ export function MeshPanel({
         <ModelSlot
           role="Scan"
           name={scanName}
-          detail={t(edits.length > 0 ? 'mesh.panel.model.triangles.edited' : 'mesh.panel.model.triangles', { n: scanTriangles })}
+          detail={scanTriangles === 0 ? t('mesh.panel.model.points', { n: scanVertices }) : t(edits.length > 0 ? 'mesh.panel.model.triangles.edited' : 'mesh.panel.model.triangles', { n: scanTriangles })}
           dotColor="#8b9099"
           busy={busy}
           emptyLabel={t('mesh.panel.model.none')}

@@ -17,6 +17,7 @@ export default {
   'mesh.panel.model.none': 'No mesh loaded',
   /** Under the scan's name: how many triangles it has. */
   'mesh.panel.model.triangles': { one: '{n} triangle', other: '{n} triangles' },
+  'mesh.panel.model.points': { one: '{n} point', other: '{n} points' },
   'mesh.panel.model.triangles.edited': { one: '{n} triangle · edited', other: '{n} triangles · edited' },
 
   'mesh.panel.tools': 'Tools',

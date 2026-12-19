@@ -279,6 +279,21 @@ export type WorkerRequest =
   /** A request for a plugin's part of the worker — see workerPluginApi.ts.
    *  `op` names the plugin's operation, `payload` is its own. */
   | { type: 'plugin'; requestId: number; plugin: string; op: string; payload: unknown }
+  /** An edit of the point cloud the scan is: a new set of points, a
+   *  selection, or a mesh built over them. Preview ops return a count. */
+  | {
+      type: 'cloud-edit'
+      requestId: number
+      op: 'table' | 'outliers' | 'voxel' | 'normals' | 'mesh' | 'filter' | 'select' | 'copy'
+      margin?: number
+      apply?: boolean
+      sigma?: number
+      minCluster?: number
+      size?: number
+      keep?: boolean
+      vertices?: Uint32Array
+      mode?: 'largest' | 'connected'
+    }
 
 export type WorkerResponse =
   | { type: 'import-ok'; requestId: number }
@@ -422,6 +437,17 @@ export type WorkerResponse =
   | { type: 'bounds-tree-ok'; requestId: number; tree: SerializedTree }
   /** A plugin's answer. */
   | { type: 'plugin-ok'; requestId: number; result: unknown }
+  | {
+      type: 'cloud-edit-ok'
+      requestId: number
+      kept: number
+      removed: number
+      positions?: Float32Array
+      normals?: Float32Array
+      indices?: Uint32Array
+      vertices?: Uint32Array
+      plane?: { nx: number; ny: number; nz: number; d: number }
+    }
   /** `message` is why, in English; `words` the same as a message to show in
    *  the language on screen, where the failure has one (i18n MessageError). */
   | { type: 'error'; requestId: number; message: string; words?: Message }

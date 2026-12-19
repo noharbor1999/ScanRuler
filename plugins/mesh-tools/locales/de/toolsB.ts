@@ -489,4 +489,5 @@ export default {
   'mesh.worker.error.noMark.delete': 'Nichts ist markiert — markiere zuerst auf dem Bauteil die Oberfläche, die gelöscht werden soll.',
   'mesh.worker.error.allMarked': 'Der ganze Scan ist markiert — es bliebe nichts übrig.',
   'mesh.worker.error.noTriangle.flip': 'Bei keinem Dreieck sind alle drei Ecken markiert — markiere zuerst auf dem Bauteil die Oberfläche, die umgekehrt werden soll.',
+  'mesh.worker.error.needMesh': 'Die Netz-Werkzeuge arbeiten auf einem Dreiecksnetz — dieser Scan ist eine Punktwolke, mit Punkten und ohne Flächen.',
 } satisfies Translation<typeof en>

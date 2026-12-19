@@ -5,6 +5,23 @@ bar and the imprint is the entry it belongs to; the `.scanruler` projects it
 saves carry the same number as `appVersion`. How a release is cut is in
 `docs/development.md` under "Releases".
 
+## Unreleased
+
+- **Raw point clouds open as the scan.** A PLY with no faces, and an XYZ
+  or PTS file, load as a point cloud: the points are drawn in the
+  viewport, picked, fitted and measured, saved with the project, and
+  opened again. Mesh Tools, wall thickness, a shadow section and a
+  reference made of a cloud still need a triangle mesh, and say so.
+- **Point clouds can be cleaned, meshed and merged.** On a point cloud
+  the measure panel removes the scanning table, stray points and small
+  clusters, thins the cloud by voxel, estimates normals, and builds a
+  triangle mesh the other workspaces can use. The brush, window and
+  lasso mark points; Select main object, Select connected, Invert
+  selection, Delete selected and Keep selected only edit that marking,
+  and every edit can be undone. A second cloud opens beside the scan
+  and merges by an automatic alignment or by picked point pairs. The
+  same steps are `cloud.*` commands.
+
 ## 0.15.9 — 2026-12-18
 
 - **Cleaner rounded walls in optional workspaces** (2026-12-18).
